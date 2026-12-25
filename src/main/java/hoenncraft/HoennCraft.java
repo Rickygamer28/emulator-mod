@@ -14,13 +14,16 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import org.slf4j.Logger;
@@ -44,6 +47,7 @@ public final class HoennCraft {
         NeoForge.EVENT_BUS.addListener(HoennCraft::commands);
         NeoForge.EVENT_BUS.addListener(HoennCraft::tick);
         NeoForge.EVENT_BUS.addListener(HoennCraft::login);
+        NeoForge.EVENT_BUS.addListener(HoennCraft::read);
         try {
             Files.createDirectories(GameFile.folder());
         } catch (IOException e) {
@@ -128,6 +132,16 @@ public final class HoennCraft {
         }
         data.putIntArray(LAST_WARP, new int[] {x, z});
         send(player, level, to);
+    }
+
+    /** Right-clicking a sign (or anything else with text) reads it out in chat. */
+    private static void read(PlayerInteractEvent.RightClickBlock event) {
+        if (event.getLevel().dimension() != HOENN) return;
+        if (event.getLevel().getBlockState(event.getPos()).is(Blocks.OAK_SIGN)) event.setCanceled(true); // no editing screen
+        if (event.getLevel().isClientSide() || event.getHand() != InteractionHand.MAIN_HAND) return;
+        World world = GameFile.world();
+        String text = world == null ? null : world.text(event.getPos().getX(), event.getPos().getZ());
+        if (text != null) event.getEntity().sendSystemMessage(Component.literal(text));
     }
 
     private static void login(PlayerEvent.PlayerLoggedInEvent event) {

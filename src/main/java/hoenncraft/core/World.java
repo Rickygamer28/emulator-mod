@@ -107,13 +107,14 @@ public final class World {
         GameMap m = at(x, z);
         if (m != null) {
             int lx = x - m.worldX, lz = z - m.worldZ, i = m.index(lx, lz);
-            build(c, m, x, z, m.kind[i], m.colour[i], m.height[i], m.rise[i]);
-            if (m.isWarpCell(lx, lz)) decorateWarp(c, m, lx, lz, i);
+            if (m.house[i] != null) buildHouse(c, m, lx, lz, i);
+            else build(c, m, x, z, m.kind[i], m.colour[i], m.height[i], m.rise[i]);
+            if (m.house[i] == null && m.isWarpCell(lx, lz)) decorateWarp(c, m, lx, lz, i);
         } else if (x < INTERIORS_X - 5000) {
             GameMap n = nearest(x, z);
             int i = (Math.floorMod(z - n.worldZ, 2)) * 2 + Math.floorMod(x - n.worldX, 2);
             GameMap.Kind k = n.borderKind[i];
-            build(c, n, x, z, k, n.borderColour[i], 0, k == GameMap.Kind.TREE ? 4 : 3);
+            build(c, n, x, z, k, n.borderColour[i], 0, 3);
         } else if (besideMap(x, z)) {
             // Invisible walls, so nobody walks off the edge of a room.
             for (int y = FLOOR; y < GROUND + 24; y++) c[y] = "barrier";
@@ -124,6 +125,73 @@ public final class World {
     private boolean besideMap(int x, int z) {
         for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) if (at(x + dx, z + dz) != null) return true;
         return false;
+    }
+
+    private static int noise(int x, int z) {
+        int h = x * 374761393 + z * 668265263;
+        h = (h ^ h >>> 13) * 1274126177;
+        return (h ^ h >>> 16) & 0x7FFFFFFF;
+    }
+
+    private GameMap.Kind kindAt(int x, int z) {
+        GameMap m = at(x, z);
+        if (m != null) return m.kind[m.index(x - m.worldX, z - m.worldZ)];
+        GameMap n = nearest(x, z);
+        return n.borderKind[Math.floorMod(z - n.worldZ, 2) * 2 + Math.floorMod(x - n.worldX, 2)];
+    }
+
+    /** Four cells share one trunk, and every tree has its own height. */
+    private void tree(String[] c, GameMap m, int x, int z, int top) {
+        if (m.inside()) { c[top + 1] = "oak_leaves"; return; }
+        int seed = noise(x >> 1, z >> 1), tall = 4 + seed % 3;
+        String leaves = seed / 3 % 7 == 0 ? "spruce_leaves" : seed / 3 % 7 == 1 ? "birch_leaves" : "oak_leaves";
+        boolean trunk = (x & 1) == 0 && (z & 1) == 0 || kindAt(x & ~1, z & ~1) != GameMap.Kind.TREE;
+        if (trunk) {
+            for (int y = 1; y < tall; y++) c[top + y] = leaves.replace("leaves", "log");
+            c[top + tall] = c[top + tall + 1] = leaves;
+            return;
+        }
+        for (int y = tall - 1; y <= tall - noise(x, z) % 2; y++) c[top + y] = leaves;
+        c[top + tall - 1] = leaves;
+        // The edge of a wood still has to stop you, just as it does in the game.
+        for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) {
+            GameMap.Kind k = kindAt(x + dx, z + dz);
+            if (k == GameMap.Kind.TREE) continue;
+            c[top + 1] = noise(z, x) % 4 == 0 ? "flowering_azalea_leaves" : leaves;
+            for (int y = 2; y < tall - 1; y++) c[top + y] = "barrier";
+            return;
+        }
+    }
+
+    private void buildHouse(String[] c, GameMap m, int x, int z, int i) {
+        House h = m.house[i];
+        int top = GROUND + h.floor() / 2, tall = h.width() >= 8 ? 4 : 3;
+        int south = m.run(x, z, 0, 1), north = m.run(x, z, 0, -1), east = m.run(x, z, 1, 0), west = m.run(x, z, -1, 0);
+        c[FLOOR] = "bedrock";
+        for (int y = FLOOR + 1; y < top; y++) c[y] = "dirt";
+        c[top] = "stone_bricks";
+        boolean front = south == 0, side = east == 0 || west == 0, edge = front || north == 0 || side;
+        boolean corner = side && (front || north == 0);
+        for (int y = 1; y <= tall; y++) c[top + y] = corner ? "stripped_spruce_log" : edge ? h.wall() : "ochre_froglight";
+        boolean window = !corner && (front ? (x - h.doorX() & 1) == 1 : side && (south & 1) == 1);
+        if (window) c[top + 2] = "glass";
+
+        int step = Math.min(3, Math.min(south, north));
+        boolean ridge = Math.abs(south - north) <= 1 || Math.min(south, north) >= 3;
+        for (int y = 0; y < step; y++) c[top + tall + 1 + y] = side ? h.wall() : h.roof();
+        c[top + tall + 1 + step] = h.roofStairs() == null || ridge ? h.roof() : h.roofStairs() + (south < north ? "[facing=north]" : "[facing=south]");
+
+        if (m.isWarpCell(x, z)) {
+            c[top] = "polished_andesite";
+            c[top + 1] = "spruce_door[facing=north,half=lower]";
+            c[top + 2] = "spruce_door[facing=north,half=upper]";
+        }
+    }
+
+    /** What the sign, bookshelf or machine at x/z says, or null. */
+    public String text(int x, int z) {
+        GameMap m = at(x, z);
+        return m == null ? null : m.text[m.index(x - m.worldX, z - m.worldZ)];
     }
 
     private GameMap nearest(int x, int z) {
@@ -166,8 +234,8 @@ public final class World {
         String surface = switch (kind) {
             case SAND -> "sand";
             case ICE -> "packed_ice";
-            case TREE, GRASS, LONG_GRASS, LEDGE -> built ? Colours.built(colour) : "grass_block";
-            case ROCK -> Colours.rock(colour);
+            case TREE, GRASS, LONG_GRASS, LEDGE, SIGN -> built ? Colours.built(colour) : "grass_block";
+            case ROCK -> Colours.rock(colour, noise(x, z));
             default -> built || kind == GameMap.Kind.SOLID ? Colours.built(colour) : Colours.ground(colour);
         };
         c[top] = surface;
@@ -177,12 +245,10 @@ public final class World {
             case GRASS -> c[top + 1] = "short_grass";
             case LONG_GRASS -> c[top + 1] = "fern";
             case LEDGE -> { c[top] = "dirt"; c[top + 1] = "grass_block"; }
-            case TREE -> {
-                boolean trunk = Math.floorMod(x, 2) == 0 && Math.floorMod(z, 2) == 0;
-                for (int y = 1; y <= rise; y++) c[top + y] = trunk && y < rise ? "oak_log" : "oak_leaves";
-                if (trunk) c[top + rise + 1] = "oak_leaves";
-            }
-            case ROCK, SOLID -> { for (int y = 1; y <= rise; y++) c[top + y] = surface; }
+            case TREE -> tree(c, m, x, z, top);
+            case SIGN -> c[top + 1] = "oak_sign";
+            case ROCK -> { for (int y = 1; y <= rise; y++) c[top + y] = Colours.rock(colour, noise(x + y * 31, z)); }
+            case SOLID -> { for (int y = 1; y <= rise; y++) c[top + y] = surface; }
             default -> { }
         }
     }
@@ -198,7 +264,7 @@ public final class World {
         c[top + 1] = c[top + 2] = null;
         int above = m.index(lx, lz - 1);
         if (above < 0 || m.rise[above] == 0) return;
-        String wall = m.kind[above] == GameMap.Kind.ROCK ? Colours.rock(m.colour[above]) : Colours.built(m.colour[above]);
+        String wall = m.kind[above] == GameMap.Kind.ROCK ? Colours.rock(m.colour[above], noise(lx, lz)) : Colours.built(m.colour[above]);
         int wallTop = GROUND + m.height[above] / 2 + m.rise[above];
         for (int y = top + 3; y <= Math.max(wallTop, top + 3); y++) c[y] = wall;
     }
@@ -207,7 +273,11 @@ public final class World {
     public static List<String> blockNames() {
         List<String> names = Colours.all();
         names.addAll(List.of("barrier", "bedrock", "stone", "dirt", "sandstone", "water", "spruce_planks", "sand", "packed_ice", "grass_block",
-            "smooth_stone_slab", "stone_slab", "short_grass", "fern", "oak_log", "oak_leaves", "polished_andesite", "red_carpet"));
+            "smooth_stone_slab", "stone_slab", "short_grass", "fern", "oak_log", "oak_leaves", "polished_andesite", "red_carpet",
+            "spruce_leaves", "birch_leaves", "flowering_azalea_leaves", "spruce_log", "birch_log", "oak_sign", "glass", "ochre_froglight",
+            "stripped_spruce_log", "stone_bricks", "cobblestone", "cobbled_deepslate", "tuff",
+            "spruce_door[facing=north,half=lower]", "spruce_door[facing=north,half=upper]"));
+        names.addAll(House.names());
         return names;
     }
 

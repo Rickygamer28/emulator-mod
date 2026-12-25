@@ -4,6 +4,7 @@ import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
 import hoenncraft.GameFile;
 import hoenncraft.HoennCraft;
+import hoenncraft.HoennGenerator;
 import hoenncraft.core.World;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -54,8 +55,8 @@ public final class HoennTest {
                 String[] want = world.column(x, z);
                 for (int y = 0; y < want.length; y++) {
                     BlockPos pos = new BlockPos(x, y, z);
-                    String got = BuiltInRegistries.BLOCK.getKey(chunk.getBlockState(pos).getBlock()).getPath();
-                    if (!got.equals(want[y] == null ? "air" : want[y])) {
+                    var got = chunk.getBlockState(pos);
+                    if (got != HoennGenerator.state(want[y])) {
                         helper.fail("at " + pos.toShortString() + " wanted " + want[y] + " but found " + got);
                         return;
                     }
@@ -63,7 +64,8 @@ public final class HoennTest {
             }
         }
         for (String name : World.blockNames()) {
-            if (!BuiltInRegistries.BLOCK.containsKey(ResourceLocation.withDefaultNamespace(name))) {
+            HoennGenerator.state(name); // fails if a property does not exist
+            if (!BuiltInRegistries.BLOCK.containsKey(ResourceLocation.withDefaultNamespace(name.replaceAll("\\[.*", "")))) {
                 helper.fail("there is no block called " + name);
                 return;
             }

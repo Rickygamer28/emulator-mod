@@ -25,6 +25,7 @@ import net.minecraft.world.level.biome.FixedBiomeSource;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.Property;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.GenerationStep;
@@ -46,13 +47,24 @@ public final class HoennGenerator extends ChunkGenerator {
         super(new FixedBiomeSource(biomes.getOrThrow(BIOME)));
     }
 
-    private static BlockState state(String name) {
+    /** Turns "oak_door[half=upper]" into the real block. */
+    public static BlockState state(String name) {
         if (name == null) return Blocks.AIR.defaultBlockState();
         return STATES.computeIfAbsent(name, n -> {
-            BlockState s = BuiltInRegistries.BLOCK.get(ResourceLocation.withDefaultNamespace(n)).defaultBlockState();
+            int bracket = n.indexOf('[');
+            String id = bracket < 0 ? n : n.substring(0, bracket);
+            BlockState s = BuiltInRegistries.BLOCK.get(ResourceLocation.withDefaultNamespace(id)).defaultBlockState();
+            if (bracket >= 0) for (String part : n.substring(bracket + 1, n.length() - 1).split(",")) {
+                String[] pair = part.split("=");
+                s = with(s, s.getBlock().getStateDefinition().getProperty(pair[0]), pair[1]);
+            }
             // Otherwise the trees would slowly lose their leaves.
             return s.hasProperty(LeavesBlock.PERSISTENT) ? s.setValue(LeavesBlock.PERSISTENT, true) : s;
         });
+    }
+
+    private static <T extends Comparable<T>> BlockState with(BlockState state, Property<T> property, String value) {
+        return state.setValue(property, property.getValue(value).orElseThrow());
     }
 
     @Override

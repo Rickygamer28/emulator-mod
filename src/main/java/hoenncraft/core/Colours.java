@@ -20,10 +20,32 @@ final class Colours {
         0x3AAFD9, "light_blue_wool", 0xF8C527, "yellow_wool", 0xED8DAC, "pink_wool", 0x70B919, "lime_wool",
         0xE2B2AE, "cherry_planks", 0x639C97, "prismarine" };
 
+    private static final Object[] WALL = {
+        0xE8E8E0, "smooth_quartz", 0xD1B1A1, "white_terracotta", 0xC0AF79, "birch_planks", 0xE0DBAB, "smooth_sandstone",
+        0x9F9F9F, "smooth_stone", 0xA2824E, "oak_planks", 0x7A7A7A, "stone_bricks", 0x8E6B50, "packed_mud" };
+
+    static String wall(int c) { return nearest(WALL, c); }
+
+    /** 0 to 359, going red, yellow, green, blue. */
+    static int hue(int c) {
+        int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+        int max = Math.max(r, Math.max(g, b)), d = max - Math.min(r, Math.min(g, b));
+        if (d == 0) return 0;
+        int h = max == r ? 60 * (g - b) / d : max == g ? 120 + 60 * (b - r) / d : 240 + 60 * (r - g) / d;
+        return Math.floorMod(h, 360);
+    }
+
+    /** Dull bluish greys too: on the coast these are rocks, not something painted. */
+    static boolean isRocky(int c) {
+        int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+        int max = Math.max(r, Math.max(g, b)), min = Math.min(r, Math.min(g, b));
+        return isEarthy(c) || max < 210 && max - min < 60;
+    }
+
     /** Every block these lists can produce. */
     static java.util.List<String> all() {
         java.util.List<String> names = new java.util.ArrayList<>();
-        for (Object[] list : new Object[][] {OUTDOOR, ROCK, BUILT}) for (int i = 1; i < list.length; i += 2) names.add((String) list[i]);
+        for (Object[] list : new Object[][] {OUTDOOR, ROCK, BUILT, WALL}) for (int i = 1; i < list.length; i += 2) names.add((String) list[i]);
         return names;
     }
 
@@ -39,7 +61,17 @@ final class Colours {
         return max - min < 22 || r >= g && g >= b && g * 100 > r * 62;
     }
     static String ground(int c) { return isGreen(c) ? "grass_block" : nearest(OUTDOOR, c); }
-    static String rock(int c) { return nearest(ROCK, c); }
+    /** Cliffs get a natural mix instead of one flat colour. */
+    static String rock(int c, int noise) {
+        int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+        boolean brown = r > b + 25;
+        String[] mix = brown
+            ? r + g + b > 480 ? new String[] {"sandstone", "smooth_sandstone", "sandstone", "packed_mud"}
+                              : new String[] {"packed_mud", "packed_mud", "coarse_dirt", "terracotta", "granite"}
+            : r + g + b > 260 ? new String[] {"stone", "stone", "andesite", "cobblestone"}
+                              : new String[] {"deepslate", "cobbled_deepslate", "tuff"};
+        return mix[Math.floorMod(noise, mix.length)];
+    }
     static String built(int c) { return nearest(BUILT, c); }
 
     private static String nearest(Object[] list, int c) {

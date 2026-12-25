@@ -31,16 +31,19 @@ def tileset(sec,first):
     return put(bytes([1,sec,0,0])+P(put(lz(tiles)))+P(put(pal*16))+P(put(mt))+P(put(struct.pack('<14H',*beh)))+P(0))
 T=tileset(0,0); S=tileset(1,512)
 K={'.':(0,0,3),'g':(1,0,3),'T':(2,1,0),'p':(3,0,3),'R':(4,1,0),'W':(5,1,0),'~':(6,0,1),'C':(7,1,0),'h':(0,0,4),'s':(3,0,0),'D':(10,1,0),'M':(11,0,3),'f':(8,0,3),'B':(4,1,0),'L':(12,1,0)}
-def mp(rows,typ,warps=[],conns=[]):
+def enc(t): return bytes(0 if c==' ' else 0xBB+ord(c)-65 if c.isupper() else 0xD5+ord(c)-97 for c in t)+b'\xff'
+def sign(t): return put(b'\x0f\x00'+P(put(enc(t)))+b'\x09\x03\x02')
+def mp(rows,typ,warps=[],conns=[],signs=[]):
     g=b''.join(struct.pack('<H',K[ch][0]|K[ch][1]<<10|K[ch][2]<<12) for r in rows for ch in r)
     assert len({len(r) for r in rows})==1
     bd=put(struct.pack('<4H',2,2,2,2))
     lay=put(struct.pack('<ii',len(rows[0]),len(rows))+P(bd)+P(put(g))+P(T)+P(S))
     w=put(b''.join(struct.pack('<hhBBBB',x,y,0,i,n,gr) for x,y,i,n,gr in warps) or b'\0')
-    ev=put(bytes([0,len(warps),0,0])+P(0)+P(w)+P(0)+P(0))
+    bg=put(b''.join(struct.pack('<HHBBxx',x,y,0,0)+P(sign(t)) for x,y,t in signs) or b'\0')
+    ev=put(bytes([0,len(warps),0,len(signs)])+P(0)+P(w)+P(0)+P(bg))
     co=put(struct.pack('<i',len(conns))+P(put(b''.join(struct.pack('<BxxxiBBxx',*k) for k in conns)))) if conns else 0
     return put(P(lay)+P(ev)+P(0)+P(co)+bytes(7)+bytes([typ])+bytes(4))
-town=mp(["TTTTTTTTTTTTTTTT","T..............T","T..RRRRR...hhh.T","T..RRRRR...hhhCT","T..WWWWW...CsC.T","T..WWDWW....s..T","T....p.........p","T..ggp...~~~...p","T..ggppppppppppp","T........LLLL..T","T..............T","TTTTTTTTTTTTTTTT"],1,[(5,5,0,0,1)],[(4,2,0,8)])
+town=mp(["TTTTTTTTTTTTTTTT","T..............T","T..RRRRR...hhh.T","T..RRRRR...hhhCT","T..WWWWW...CsC.T","T..WWDWW....s..T","T....p..C......p","T..ggp...~~~...p","T..ggppppppppppp","T........LLLL..T","T..............T","TTTTTTTTTTTTTTTT"],1,[(5,5,0,0,1)],[(4,2,0,8)],[(8,6,'Test Town')])
 route=mp(["TTTTTTTTTT","TggggggggT","..gggg...T","..........","TTTT~~~TTT","TTTT~~~TTT"],3,[],[(3,-2,0,9)])
 room=mp(["WWWWWWWW","WWWWWWWW","ffffffff","fBBfffff","ffffffff","fffMffff"],8,[(3,5,0,9,0)])
 lift=mp(["WWWW","ffff","fMff"],8,[(1,2,0,127,127)])

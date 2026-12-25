@@ -1,10 +1,12 @@
 package hoenncraft.core;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
 
 /** One map from the game, with every cell already sorted into "what should this be in 3D". */
 public final class GameMap {
-    public enum Kind { VOID, GROUND, GRASS, LONG_GRASS, WATER, SHALLOW, ICE, SAND, BRIDGE, LEDGE, TREE, ROCK, SOLID }
+    public enum Kind { VOID, GROUND, GRASS, LONG_GRASS, WATER, SHALLOW, ICE, SAND, BRIDGE, LEDGE, TREE, ROCK, SOLID, SIGN, HOUSE }
 
     public record Warp(int x, int z, int warpId, int map, int group) {
         public boolean dynamic() { return map == 127 && group == 127; }
@@ -26,6 +28,9 @@ public final class GameMap {
     final int[] rise;
     final Kind[] borderKind = new Kind[4];
     final int[] borderColour = new int[4];
+    /** The building each cell belongs to, if any. */
+    final House[] house;
+    final String[] text;
     private final boolean[] blocked;
     private final int[] elevation;
 
@@ -45,6 +50,8 @@ public final class GameMap {
         behaviour = new int[n];
         height = new int[n];
         rise = new int[n];
+        house = new House[n];
+        text = new String[n];
         blocked = new boolean[n];
         elevation = new int[n];
         for (int i = 0; i < n; i++) {
@@ -69,8 +76,14 @@ public final class GameMap {
             // Doors are walls in the game, but here you have to be able to step into them.
             if (i >= 0 && Behaviour.isWarp(behaviour[i])) { blocked[i] = false; kind[i] = Kind.GROUND; }
         }
+        readSigns(rom, rom.ptr(header + 4));
         computeHeights();
-        if (!inside()) markBuildings();
+        if (!inside()) {
+            markBuildings(tiles, rom, grid, primary, secondary);
+            for (int i = 0; i < n; i++) {
+                if (text[i] != null && (kind[i] == Kind.SOLID || kind[i] == Kind.ROCK)) kind[i] = Kind.SIGN;
+            }
+        }
         computeRise();
     }
 
@@ -164,27 +177,91 @@ public final class GameMap {
         }
     }
 
+    private void readSigns(Rom rom, int events) {
+        int at = events < 0 ? -1 : rom.ptr(events + 16);
+        if (at < 0) return;
+        for (int e = 0; e < rom.u8(events + 3); e++, at += 12) {
+            int i = index(rom.u16(at), rom.u16(at + 2));
+            if (i >= 0 && rom.u8(at + 5) <= 4) text[i] = Text.fromScript(rom, rom.ptr(at + 8));
+        }
+    }
+
     /** Everything solid around a house door is that house, even if its roof is rock-coloured. */
-    private void markBuildings() {
+    private void markBuildings(Tiles tiles, Rom rom, int grid, int primary, int secondary) {
         for (Warp w : warps) {
             int start = index(w.x, w.z);
             if (start < 0 || !Behaviour.isBuildingDoor(behaviour[start])) continue;
-            boolean[] seen = new boolean[kind.length];
-            ArrayDeque<Integer> queue = new ArrayDeque<>();
-            queue.add(start);
-            seen[start] = true;
-            while (!queue.isEmpty()) {
-                int i = queue.poll(), x = i % width, z = i / width;
-                if (i != start) kind[i] = Kind.SOLID;
-                for (int[] d : new int[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
-                    int nx = x + d[0], nz = z + d[1], j = index(nx, nz);
-                    if (j < 0 || seen[j] || Math.abs(nx - w.x) > 6 || nz > w.z || nz < w.z - 6) continue;
-                    if (kind[j] != Kind.ROCK && kind[j] != Kind.SOLID) continue;
-                    seen[j] = true;
-                    queue.add(j);
+            int above = index(w.x, w.z - 1);
+            if (above >= 0 && house[above] != null) { house[start] = house[above]; continue; } // a second door
+            List<Integer> cells = flood(w, 6, 6);
+            // Too big to be a house: it has run into the cliff behind it.
+            if (cells.size() > 60) cells = flood(w, 3, 4);
+
+            int minX = w.x, maxX = w.x, minZ = w.z;
+            for (int i : cells) {
+                minX = Math.min(minX, i % width);
+                maxX = Math.max(maxX, i % width);
+                minZ = Math.min(minZ, i / width);
+            }
+            // The picture shows the roof on top and the front wall below it.
+            int split = minZ + Math.max(1, (w.z - minZ + 1) * 3 / 5);
+            long[][] hues = new long[13][4];
+            long[] wall = new long[4];
+            for (int i : cells) {
+                boolean roof = i / width < split;
+                for (int c : tiles.pixels(primary, secondary, rom.u16(grid + i * 2) & 0x3FF)) {
+                    int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+                    int max = Math.max(r, Math.max(g, b)), min = Math.min(r, Math.min(g, b));
+                    if (max < 60) continue; // outlines
+                    if (roof) add(hues[max - min < 45 || Colours.isGreen(c) ? 12 : Colours.hue(c) / 30], r, g, b);
+                    else if (max > 130) add(wall, r, g, b);
                 }
             }
+            long all = 0;
+            int best = 12;
+            for (int h = 0; h < 13; h++) all += hues[h][3];
+            for (int h = 0; h < 12; h++) if (hues[h][3] * 6 > all && (best == 12 || hues[h][3] > hues[best][3])) best = h;
+            House built = House.of(w.x, maxX - minX + 1, height[start], mean(wall, 0xE8E8E0), mean(hues[best], 0x808080));
+            for (int i : cells) {
+                house[i] = built;
+                height[i] = height[start];
+                if (i != start) kind[i] = Kind.HOUSE;
+            }
         }
+    }
+
+    private static void add(long[] sum, int r, int g, int b) { sum[0] += r; sum[1] += g; sum[2] += b; sum[3]++; }
+    private static int mean(long[] s, int fallback) {
+        return s[3] == 0 ? fallback : (int) (s[0] / s[3]) << 16 | (int) (s[1] / s[3]) << 8 | (int) (s[2] / s[3]);
+    }
+
+    private List<Integer> flood(Warp w, int reach, int up) {
+        boolean[] seen = new boolean[kind.length];
+        ArrayDeque<Integer> queue = new ArrayDeque<>();
+        List<Integer> cells = new ArrayList<>();
+        int start = index(w.x, w.z);
+        queue.add(start);
+        seen[start] = true;
+        while (!queue.isEmpty()) {
+            int i = queue.poll(), x = i % width, z = i / width;
+            cells.add(i);
+            for (int[] d : new int[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                int nx = x + d[0], nz = z + d[1], j = index(nx, nz);
+                if (j < 0 || seen[j] || Math.abs(nx - w.x) > reach || nz > w.z || nz < w.z - up) continue;
+                if (kind[j] != Kind.ROCK && kind[j] != Kind.SOLID) continue;
+                seen[j] = true;
+                queue.add(j);
+            }
+        }
+        return cells;
+    }
+
+    /** How many cells of the same house follow in one direction. */
+    int run(int x, int z, int dx, int dz) {
+        House h = house[index(x, z)];
+        int n = 0;
+        for (int j; (j = index(x + dx * (n + 1), z + dz * (n + 1))) >= 0 && house[j] == h; ) n++;
+        return n;
     }
 
     private void computeRise() {
@@ -195,7 +272,7 @@ public final class GameMap {
             boolean solid = kind[s] == Kind.SOLID || kind[s] == Kind.ROCK && inside();
             if (!solid || seen[s]) continue;
             ArrayDeque<Integer> queue = new ArrayDeque<>();
-            java.util.List<Integer> cells = new java.util.ArrayList<>();
+            List<Integer> cells = new ArrayList<>();
             queue.add(s);
             seen[s] = true;
             boolean wall = false;
@@ -214,7 +291,10 @@ public final class GameMap {
                 int z = i / width, x = i % width;
                 if (inside()) rise[i] = wall && (z <= 1 || x == 0 || x == width - 1) ? 4 : 1;
                 else if (cave()) rise[i] = 4;
-                else rise[i] = cells.size() <= 2 ? 2 : cells.size() <= 5 ? 3 : 5;
+                else {
+                    rise[i] = cells.size() <= 2 ? 1 : 2;
+                    if (cells.size() > 5 && Colours.isRocky(colour[i])) kind[i] = Kind.ROCK;
+                }
             }
         }
     }

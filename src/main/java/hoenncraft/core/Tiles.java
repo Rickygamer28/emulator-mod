@@ -27,22 +27,27 @@ final class Tiles {
     }
 
     private int average(int primary, int secondary, int id) {
+        long[] sum = new long[3];
+        for (int c : pixels(primary, secondary, id)) for (int i = 0; i < 3; i++) sum[i] += c >> 16 - i * 8 & 255;
+        return (int) (sum[0] / 256) << 16 | (int) (sum[1] / 256) << 8 | (int) (sum[2] / 256);
+    }
+
+    /** All 256 pixels of a metatile as RGB. */
+    int[] pixels(int primary, int secondary, int id) {
+        int[] out = new int[256];
         int set = id < SPLIT ? primary : secondary;
         int metatiles = set < 0 ? -1 : rom.ptr(set + 0x0C);
-        if (metatiles < 0) return 0;
+        if (metatiles < 0) return out;
         metatiles += (id % SPLIT) * 16;
-        long r = 0, g = 0, b = 0;
         for (int quarter = 0; quarter < 4; quarter++) {
             for (int px = 0; px < 64; px++) {
                 int c = pixel(primary, secondary, rom.u16(metatiles + (quarter + 4) * 2), px);
                 if (c < 0) c = pixel(primary, secondary, rom.u16(metatiles + quarter * 2), px);
                 if (c < 0) c = 0;
-                r += (c & 31) * 255 / 31;
-                g += (c >> 5 & 31) * 255 / 31;
-                b += (c >> 10 & 31) * 255 / 31;
+                out[quarter * 64 + px] = (c & 31) * 255 / 31 << 16 | (c >> 5 & 31) * 255 / 31 << 8 | (c >> 10 & 31) * 255 / 31;
             }
         }
-        return (int) (r / 256) << 16 | (int) (g / 256) << 8 | (int) (b / 256);
+        return out;
     }
 
     /** The 15-bit colour of one pixel, or -1 if it is transparent. */

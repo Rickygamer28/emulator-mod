@@ -1,4 +1,4 @@
-# HoennCraft 0.3 (NeoForge 1.21.1)
+# HoennCraft 0.3.1 (NeoForge 1.21.1)
 
 Loads your own Pokemon Emerald game file and builds Hoenn as a Minecraft dimension.
 The mod contains nothing from the game itself.
@@ -8,7 +8,7 @@ The mod contains nothing from the game itself.
 - Mac or Linux: run `sh gradlew build`
 
 The first build downloads Minecraft and NeoForge, so it needs internet and can take a while.
-The finished mod is `build/libs/hoenncraft-0.3.0.jar`. Put it in your `mods` folder.
+The finished mod is `build/libs/hoenncraft-0.3.1.jar`. Put it in your `mods` folder.
 
 If the build fails, `build-log.txt` says why.
 

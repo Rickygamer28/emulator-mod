@@ -211,6 +211,22 @@ public final class GameMap {
     }
 
     int plain() { return plain; }
+    /** Answers worked out before, so big maps load quickly. */
+    final Map<Integer, String> groundNames = new ConcurrentHashMap<>();
+    final Map<Long, int[]> plainRows = new ConcurrentHashMap<>();
+
+    /** The plain version of one line of a building, from all of that building's tiles in the line. */
+    int[] plainRow(int x, int z) {
+        House h = house[index(x, z)];
+        int first = x;
+        while (index(first - 1, z) >= 0 && house[index(first - 1, z)] == h) first--;
+        int from = first;
+        return plainRows.computeIfAbsent((long) z << 32 | first, k -> {
+            List<int[]> row = new ArrayList<>();
+            for (int i = from; index(i, z) >= 0 && house[index(i, z)] == h; i++) row.add(cutout(id[index(i, z)]));
+            return Pixels.plain(row);
+        });
+    }
 
     int[] picture(int metatile) {
         int[] px = tiles.pixels(primary, secondary, metatile);
@@ -288,6 +304,7 @@ public final class GameMap {
         boolean[] seen = new boolean[kind.length];
         for (int s = 0; s < kind.length; s++) {
             if (kind[s] == Kind.TREE) rise[s] = 2;
+            if (kind[s] == Kind.SIGN) rise[s] = 1;
             if (seen[s] || kind[s] != Kind.SOLID && kind[s] != Kind.ROCK) continue;
             ArrayDeque<Integer> queue = new ArrayDeque<>();
             List<Integer> cells = new ArrayList<>();

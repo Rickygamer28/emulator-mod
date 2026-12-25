@@ -42,7 +42,7 @@ public final class GameFile {
                 World loaded = new World(Rom.open(file));
                 HoennCraft.LOG.info("Loaded {} maps from {}", loaded.maps.size(), file.getFileName());
                 for (Art.Family f : Art.Family.values())
-                    HoennCraft.LOG.info("  {} pictures: {} of {}", f, loaded.art.pictures(f).size(), f.blocks * Art.PER_BLOCK);
+                    HoennCraft.LOG.info("  {} pictures: {} of {}", f, loaded.art.skins(f).size(), f.blocks * Art.PER_BLOCK);
                 if (loaded.art.refused() > 0) HoennCraft.LOG.warn("  {} pictures did not fit", loaded.art.refused());
                 world = loaded;
                 return loaded;

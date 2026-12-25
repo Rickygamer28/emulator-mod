@@ -141,49 +141,28 @@ public final class World {
         return false;
     }
 
-    private static boolean seeThrough(int[] px) {
-        for (int c : px) if (c >>> 24 == 0) return true;
-        return false;
-    }
-    private static int solidPixels(int[] px) {
-        int n = 0;
-        for (int c : px) if (c >>> 24 != 0) n++;
-        return n;
-    }
-
     private String ground(GameMap m, int id) {
-        String b = art.block(Art.Family.GROUND, m.picture(id));
-        return b == null ? m.inside() ? "smooth_stone" : "grass_block" : b;
+        return m.groundNames.computeIfAbsent(id, k -> {
+            String b = art.block(Art.Family.GROUND, m.picture(k));
+            return b == null ? m.inside() ? "smooth_stone" : "grass_block" : b;
+        });
     }
 
-    /** A cube wearing this tile, or null if there is nothing on the tile but ground. */
-    private String cube(GameMap m, int id) {
-        int[] px = m.cutout(id);
-        if (solidPixels(px) < 8) return null;
-        String b = seeThrough(px) ? art.block(Art.Family.OBJECT, px) : ground(m, id);
+    private String solid(Art.Skin skin) {
+        String b = art.block(Art.Family.GROUND, skin);
         return b == null ? "stone" : b;
     }
 
-    /** Buildings are drawn a few pixels narrower than their tiles; widen them so the side walls have no gaps. */
-    private String wall(GameMap m, int id) {
+    /** A cube with this tile in front and on top, and a plain version of it on the other sides. */
+    private String cube(GameMap m, int id) {
         int[] px = m.cutout(id);
-        if (!seeThrough(px) || solidPixels(px) <= 128) return cube(m, id);
-        int[] full = px.clone();
-        for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) {
-            if (px[y * 16 + x] != 0) continue;
-            for (int d = 1; d < 32 && full[y * 16 + x] == 0; d++) {
-                // Look along the row first; a completely empty row borrows from the rows around it.
-                if (d < 16 && x - d >= 0) full[y * 16 + x] = px[y * 16 + x - d];
-                if (d < 16 && full[y * 16 + x] == 0 && x + d < 16) full[y * 16 + x] = px[y * 16 + x + d];
-                if (d < 16 || full[y * 16 + x] != 0) continue;
-                for (int r = 1; r < 16 && full[y * 16 + x] == 0; r++) for (int i = 0; i < 16; i++) {
-                    if (y + r < 16 && px[(y + r) * 16 + i] != 0) full[y * 16 + x] = px[(y + r) * 16 + i];
-                    else if (y - r >= 0 && px[(y - r) * 16 + i] != 0) full[y * 16 + x] = px[(y - r) * 16 + i];
-                }
-            }
+        if (Pixels.solid(px) < 8) return null;
+        if (Pixels.seeThrough(px)) {
+            String b = art.block(Art.Family.OBJECT, px);
+            return b == null ? "stone" : b;
         }
-        String b = art.block(Art.Family.GROUND, full);
-        return b == null ? cube(m, id) : b;
+        int[] plain = Pixels.plain(List.of(px));
+        return solid(new Art.Skin(px, plain, plain, plain, px));
     }
 
     private static void foundation(String[] c, int top) {
@@ -206,7 +185,7 @@ public final class World {
             }
             case GRASS, LONG_GRASS -> {
                 int[] blades = m.blades(id);
-                int n = solidPixels(blades);
+                int n = Pixels.solid(blades);
                 if (n < 8 || n > 230) { c[top] = ground(m, id); return; }
                 c[top] = ground(m, m.plain());
                 c[top + 1] = art.block(Art.Family.GRASS, blades);
@@ -214,21 +193,22 @@ public final class World {
             case LEDGE -> { c[top] = "dirt"; c[top + 1] = ground(m, id); }
             case TREE -> {
                 c[top] = ground(m, m.plain());
-                c[top + 1] = cube(m, id);
-                // Trees are drawn leaning back: the tile behind is really the upper half.
-                c[top + 2] = kindAt(x, z - 1) == GameMap.Kind.TREE ? cubeAt(x, z - 1) : c[top + 1];
-                if (c[top + 1] == null) c[top + 1] = "barrier";
-                if (c[top + 2] == null) c[top + 2] = "barrier";
+                if (m.inside()) { c[top + 1] = cube(m, id); if (c[top + 1] == null) c[top + 1] = "barrier"; c[top + 2] = "barrier"; }
+                else tree(c, x, z, top);
             }
             case ROCK, SOLID, SIGN -> {
                 if (rise == 0) {
-                    c[top] = ground(m, id);
+                    // The edge of a cliff: its front shows the rock, its top belongs to the ground behind it.
+                    int lx = x - m.worldX, lz = z - m.worldZ, back = m.index(lx, lz - 1), here = m.index(lx, lz);
+                    int[] rock = m.picture(id);
+                    boolean face = back >= 0 && m.walkable(lx, lz - 1) && m.height[back] == m.height[here];
+                    c[top] = solid(new Art.Skin(rock, rock, rock, rock, face ? m.picture(m.id[back]) : rock));
                     c[top + 1] = c[top + 2] = "barrier";
                     return;
                 }
                 int[] px = m.cutout(id);
-                int n = solidPixels(px);
-                boolean small = n < 200 && kind != GameMap.Kind.ROCK || kind == GameMap.Kind.SIGN && seeThrough(px);
+                int n = Pixels.solid(px);
+                boolean small = n < 200 && kind != GameMap.Kind.ROCK || kind == GameMap.Kind.SIGN && Pixels.seeThrough(px);
                 c[top] = ground(m, n == 256 ? id : m.plain());
                 if (n < 8) { c[top] = ground(m, id); c[top + 1] = "barrier"; }
                 else if (small) c[top + 1] = art.block(Art.Family.STANDING, px);
@@ -242,36 +222,85 @@ public final class World {
         }
     }
 
-    private GameMap.Kind kindAt(int x, int z) {
-        GameMap m = at(x, z);
-        if (m != null) return m.kind[m.index(x - m.worldX, z - m.worldZ)];
-        GameMap n = nearest(x, z);
-        return n.borderKind[border(n, x, z)];
+    /** A tile somewhere in the world, whichever map or border it comes from. */
+    private record Place(GameMap map, int id, GameMap.Kind kind) {
+        int[] cutout() { return map.cutout(id); }
+        boolean tree() { return kind == GameMap.Kind.TREE; }
     }
-    private String cubeAt(int x, int z) {
+    private Place place(int x, int z) {
         GameMap m = at(x, z);
-        if (m != null) return cube(m, m.id[m.index(x - m.worldX, z - m.worldZ)]);
+        if (m != null) {
+            int i = m.index(x - m.worldX, z - m.worldZ);
+            return new Place(m, m.id[i], m.kind[i]);
+        }
         GameMap n = nearest(x, z);
-        return cube(n, n.borderId[border(n, x, z)]);
+        int i = border(n, x, z);
+        return new Place(n, n.borderId[i], n.borderKind[i]);
+    }
+    private GameMap.Kind kindAt(int x, int z) { return place(x, z).kind(); }
+    private String cubeAt(int x, int z) {
+        Place p = place(x, z);
+        return cube(p.map(), p.id());
+    }
+
+    /**
+     * Trees are two tiles wide and two tall in the picture. Every cell of a wood gets a trunk block with leaves above
+     * it, and each side shows a left and a right half next to each other, so a tree looks whole from any direction.
+     */
+    private void tree(String[] c, int x, int z, int top) {
+        Place here = place(x, z), up = place(x, z - 1), down = place(x, z + 1);
+        int own = Pixels.trunk(here.cutout());
+        boolean leafy = down.tree() && Pixels.trunk(down.cutout()) > own;
+        int low = leafy ? z + 1 : z, high = leafy ? z : up.tree() ? z - 1 : z;
+        c[top + 1] = treeBlock(x, z, low, false);
+        c[top + 2] = treeBlock(x, z, high, true);
+    }
+
+    private String treeBlock(int x, int z, int row, boolean crown) {
+        Place here = place(x, row);
+        int[] mine = here.cutout();
+        int lean = Pixels.lean(mine);
+        Place right = place(x + 1, row), left = place(x - 1, row);
+        int[] leftHalf = mine, rightHalf = mine;
+        if (lean > 0 && right.tree()) rightHalf = right.cutout();
+        else if (lean < 0 && left.tree()) leftHalf = left.cutout();
+        else if (lean == 0) {
+            // Dense woods have no gaps to go by, but there the pairs start at even positions on the map.
+            boolean even = (x - here.map().worldX & 1) == 0;
+            if (even && right.tree()) rightHalf = right.cutout();
+            if (!even && left.tree()) leftHalf = left.cutout();
+        }
+        int[] shade = Pixels.shade(mine);
+        int[] south = Pixels.over(mine, shade), west = Pixels.over((z & 1) == 0 ? leftHalf : rightHalf, shade);
+        return solid(new Art.Skin(south, Pixels.mirror(south), west, Pixels.mirror(west), crown ? Pixels.canopy(mine) : shade));
     }
 
     /**
      * Stands the picture of a building up: the bottom rows become the front wall, the rest becomes the roof, and the
-     * roof is mirrored to cover the back.
+     * roof is mirrored to cover the back. The sides and back get the same wall without windows.
      */
     private void house(String[] c, GameMap m, int x, int z, int i) {
         House h = m.house[i];
         int top = GROUND + h.floor() / 2;
-        int south = m.run(x, z, 0, 1), rows = south + m.run(x, z, 0, -1) + 1, front = z + south;
+        int south = m.run(x, z, 0, 1), north = m.run(x, z, 0, -1), rows = south + north + 1, front = z + south;
         int wall = Math.min(h.wallRows(), rows), roof = rows - wall;
+        boolean inner = south > 0 && north > 0 && m.run(x, z, 1, 0) > 0 && m.run(x, z, -1, 0) > 0;
         foundation(c, top);
         c[top] = ground(m, m.plain());
-        for (int y = 0; y < wall; y++) c[top + 1 + y] = wall(m, m.id[m.index(x, front - y)]);
+        for (int y = 0; y < wall; y++) c[top + 1 + y] = inner ? "smooth_stone" : houseBlock(m, x, front - y, south == 0, null);
         if (roof > 0) {
-            int row = south < roof ? south : Math.max(0, 2 * roof - 1 - south);
-            c[top + 1 + wall] = wall(m, m.id[m.index(x, front - wall - row)]);
+            boolean back = south >= roof;
+            int row = back ? Math.max(0, 2 * roof - 1 - south) : south, at = front - wall - row;
+            int[] tiles = Pixels.over(m.cutout(m.id[m.index(x, at)]), m.plainRow(x, at));
+            c[top + 1 + wall] = houseBlock(m, x, inner ? at : front - wall, south == 0, back ? Pixels.upsideDown(tiles) : tiles);
         }
         for (int y = 1; y <= 2; y++) if (c[top + y] == null) c[top + y] = "barrier";
+    }
+
+    private String houseBlock(GameMap m, int x, int row, boolean front, int[] topPicture) {
+        int[] plain = m.plainRow(x, row);
+        int[] face = front ? Pixels.over(m.cutout(m.id[m.index(x, row)]), plain) : plain;
+        return solid(new Art.Skin(face, plain, plain, plain, topPicture == null ? plain : topPicture));
     }
 
     /** A cave mouth or gate: solid, and walking into it takes you through. */

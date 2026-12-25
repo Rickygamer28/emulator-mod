@@ -29,35 +29,47 @@ public final class Art {
         public String id(int block) { return name().toLowerCase(java.util.Locale.ROOT) + "_" + block; }
     }
 
-    private final Map<Family, List<int[]>> pictures = new HashMap<>();
-    private final Map<Family, Map<IntBuffer, String>> names = new HashMap<>();
+    /** What each side of a block shows. */
+    public record Skin(int[] south, int[] north, int[] west, int[] east, int[] top) {
+        static Skin all(int[] px) { return new Skin(px, px, px, px, px); }
+        public boolean same() { return south == north && south == west && south == east && south == top; }
+        List<IntBuffer> key() {
+            return List.of(IntBuffer.wrap(south), IntBuffer.wrap(north), IntBuffer.wrap(west), IntBuffer.wrap(east), IntBuffer.wrap(top));
+        }
+    }
+
+    private final Map<Family, List<Skin>> skins = new HashMap<>();
+    private final Map<Family, Map<List<IntBuffer>, String>> names = new HashMap<>();
     private boolean closed;
     private int refused;
 
     Art() {
         for (Family f : Family.values()) {
-            pictures.put(f, new ArrayList<>());
+            skins.put(f, new ArrayList<>());
             names.put(f, new HashMap<>());
         }
     }
 
-    /** The block showing this picture, or null once the stock has run out. */
-    String block(Family family, int[] argb) {
-        Map<IntBuffer, String> known = names.get(family);
-        String name = known.get(IntBuffer.wrap(argb));
+    String block(Family family, int[] argb) { return block(family, Skin.all(argb)); }
+
+    /** The block with this skin, or null once the stock has run out. */
+    String block(Family family, Skin skin) {
+        Map<List<IntBuffer>, String> known = names.get(family);
+        List<IntBuffer> key = skin.key();
+        String name = known.get(key);
         if (name != null || closed) return name;
-        List<int[]> list = pictures.get(family);
+        List<Skin> list = skins.get(family);
         if (list.size() >= family.blocks * PER_BLOCK) { refused++; return null; }
         name = "hoenncraft:" + family.id(list.size() / PER_BLOCK) + "[tile=" + list.size() % PER_BLOCK + "]";
-        list.add(argb);
-        known.put(IntBuffer.wrap(argb), name);
+        list.add(skin);
+        known.put(key, name);
         return name;
     }
 
     /** From here on the numbering is final, so worlds stay valid however they are explored. */
     void close() { closed = true; }
 
-    public List<int[]> pictures(Family family) { return pictures.get(family); }
+    public List<Skin> skins(Family family) { return skins.get(family); }
     public int refused() { return refused; }
 
     public static byte[] png(int[] argb) {

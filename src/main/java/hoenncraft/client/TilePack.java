@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Function;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.PackLocationInfo;
@@ -58,23 +59,30 @@ final class TilePack implements PackResources {
         out.put("models/block/flat.json", utf8("{\"render_type\":\"minecraft:cutout\",\"textures\":{\"particle\":\"#all\"},\"elements\":["
             + "{\"from\":[0,0.1,0],\"to\":[16,0.1,16],\"shade\":false,\"faces\":{"
             + "\"up\":{\"uv\":[0,0,16,16],\"texture\":\"#all\"},\"down\":{\"uv\":[0,16,16,0],\"texture\":\"#all\"}}}]}"));
+        // Tall grass: rows of low tufts, using the lower half of the picture.
+        StringBuilder tuft = new StringBuilder("{\"ambientocclusion\":false,\"render_type\":\"minecraft:cutout\",\"textures\":{\"particle\":\"#all\"},\"elements\":[");
+        for (int at : new int[] {4, 12}) {
+            String uv = "{\"uv\":[0,8,16,16],\"texture\":\"#all\"}";
+            tuft.append("{\"from\":[0,0,").append(at).append("],\"to\":[16,8,").append(at).append("],\"shade\":false,\"faces\":{\"north\":").append(uv).append(",\"south\":").append(uv).append("}},");
+            tuft.append("{\"from\":[").append(at).append(",0,0],\"to\":[").append(at).append(",8,16],\"shade\":false,\"faces\":{\"west\":").append(uv).append(",\"east\":").append(uv).append("}}").append(at == 4 ? "," : "]}");
+        }
+        out.put("models/block/tuft.json", utf8(tuft.toString()));
         Map<IntBuffer, String> textures = new HashMap<>();
         for (Art.Family family : Art.Family.values()) {
-            List<int[]> pictures = world == null ? List.of() : world.art.pictures(family);
+            List<Art.Skin> pictures = world == null ? List.of() : world.art.skins(family);
             for (int block = 0; block < family.blocks; block++) {
                 StringBuilder variants = new StringBuilder("{\"variants\":{");
                 for (int t = 0; t < Art.PER_BLOCK; t++) {
                     int n = block * Art.PER_BLOCK + t;
                     String model = "none";
                     if (n < pictures.size()) {
-                        int[] picture = pictures.get(n);
-                        String texture = textures.computeIfAbsent(IntBuffer.wrap(picture), k -> {
-                            String name = "tile_" + textures.size();
-                            out.put("textures/block/" + name + ".png", Art.png(picture));
-                            return name;
-                        });
+                        Art.Skin skin = pictures.get(n);
                         model = family.name().toLowerCase(java.util.Locale.ROOT) + "_" + n;
-                        out.put("models/block/" + model + ".json", utf8(model(family, HoennCraft.ID + ":block/" + texture)));
+                        out.put("models/block/" + model + ".json", utf8(model(family, skin, px -> textures.computeIfAbsent(IntBuffer.wrap(px), k -> {
+                            String name = "tile_" + textures.size();
+                            out.put("textures/block/" + name + ".png", Art.png(px));
+                            return HoennCraft.ID + ":block/" + name;
+                        }))));
                     }
                     if (t > 0) variants.append(',');
                     variants.append("\"tile=").append(t).append("\":{\"model\":\"hoenncraft:block/").append(model).append("\"}");
@@ -88,7 +96,14 @@ final class TilePack implements PackResources {
         return out;
     }
 
-    private static String model(Art.Family family, String texture) {
+    private static String model(Art.Family family, Art.Skin skin, Function<int[], String> textures) {
+        String texture = textures.apply(skin.south());
+        if (family == Art.Family.GROUND && !skin.same()) {
+            return "{\"parent\":\"minecraft:block/cube\",\"textures\":{\"particle\":\"" + texture + "\",\"south\":\"" + texture
+                + "\",\"north\":\"" + textures.apply(skin.north()) + "\",\"west\":\"" + textures.apply(skin.west())
+                + "\",\"east\":\"" + textures.apply(skin.east()) + "\",\"up\":\"" + textures.apply(skin.top())
+                + "\",\"down\":\"" + textures.apply(skin.top()) + "\"}}";
+        }
         return switch (family) {
             case GROUND -> "{\"parent\":\"minecraft:block/cube_all\",\"textures\":{\"all\":\"" + texture + "\"}}";
             case OBJECT -> "{\"parent\":\"minecraft:block/cube_all\",\"render_type\":\"minecraft:cutout\",\"textures\":{\"all\":\"" + texture + "\"}}";
@@ -96,7 +111,7 @@ final class TilePack implements PackResources {
             // The same trick that gives held items their thickness turns a flat picture into a pixel model.
             case STANDING -> "{\"parent\":\"minecraft:item/generated\",\"render_type\":\"minecraft:cutout\",\"textures\":{\"layer0\":\""
                 + texture + "\",\"particle\":\"" + texture + "\"}}";
-            case GRASS -> "{\"parent\":\"minecraft:block/cross\",\"render_type\":\"minecraft:cutout\",\"textures\":{\"cross\":\"" + texture + "\"}}";
+            case GRASS -> "{\"parent\":\"hoenncraft:block/tuft\",\"textures\":{\"all\":\"" + texture + "\"}}";
         };
     }
 

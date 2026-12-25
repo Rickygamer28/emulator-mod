@@ -295,7 +295,7 @@ public final class World {
     }
 
     /** A tile somewhere in the world, whichever map or border it comes from. */
-    private record Place(GameMap map, int id, GameMap.Kind kind) {
+    private record Place(GameMap map, int id, GameMap.Kind kind, int height) {
         int[] cutout() { return map.cutout(id); }
         int trunk() { return map.treeHint(id)[0]; }
         int lean() { return map.treeHint(id)[1]; }
@@ -305,11 +305,11 @@ public final class World {
         GameMap m = at(x, z);
         if (m != null) {
             int i = m.index(x - m.worldX, z - m.worldZ);
-            return new Place(m, m.id[i], m.kind[i]);
+            return new Place(m, m.id[i], m.kind[i], m.height[i]);
         }
         GameMap n = nearest(x, z);
         int i = border(n, x, z);
-        return new Place(n, n.borderId[i], n.borderKind[i]);
+        return new Place(n, n.borderId[i], n.borderKind[i], 0);
     }
 
     /**
@@ -328,7 +328,10 @@ public final class World {
         int leftX = rightSide ? partner : x, rightX = rightSide ? x : partner;
         int crown = front && up.tree() ? z - 1 : z, trunk = !front && down.tree() ? z + 1 : z;
         int otherZ = front ? z - 1 : z + 1;
-        boolean whole = beside.tree() && (front ? up : down).tree() && place(partner, otherZ).tree();
+        Place behind = front ? up : down, across = place(partner, otherZ);
+        // Corners at different heights, next to a cliff, cannot share one tree.
+        boolean whole = beside.tree() && behind.tree() && across.tree()
+            && beside.height() == here.height() && behind.height() == here.height() && across.height() == here.height();
         Shape low = whole ? Shape.tree(false, rightSide, front) : Shape.TREE_SINGLE_LOW;
         Shape high = whole ? Shape.tree(true, rightSide, front) : Shape.TREE_SINGLE_HIGH;
         c[top + 1] = treePart(low, rightSide, front, place(leftX, trunk), place(rightX, trunk), place(x, crown));

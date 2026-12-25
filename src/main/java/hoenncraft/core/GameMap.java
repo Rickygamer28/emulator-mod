@@ -234,6 +234,12 @@ public final class GameMap {
         return px;
     }
 
+    private final Map<Integer, int[]> treeHints = new ConcurrentHashMap<>();
+    /** How much trunk a tree tile shows, and which half of the tree it is. */
+    int[] treeHint(int metatile) {
+        return treeHints.computeIfAbsent(metatile, t -> new int[] {Pixels.trunk(cutout(t)), Pixels.lean(cutout(t))});
+    }
+
     /** Just the object, without the ground around it. */
     int[] cutout(int metatile) {
         return cutouts.computeIfAbsent(metatile, t -> tiles.pixels(primary, secondary, t, groundTiles));

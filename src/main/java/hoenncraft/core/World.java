@@ -225,6 +225,8 @@ public final class World {
     /** A tile somewhere in the world, whichever map or border it comes from. */
     private record Place(GameMap map, int id, GameMap.Kind kind) {
         int[] cutout() { return map.cutout(id); }
+        int trunk() { return map.treeHint(id)[0]; }
+        int lean() { return map.treeHint(id)[1]; }
         boolean tree() { return kind == GameMap.Kind.TREE; }
     }
     private Place place(int x, int z) {
@@ -249,8 +251,8 @@ public final class World {
      */
     private void tree(String[] c, int x, int z, int top) {
         Place here = place(x, z), up = place(x, z - 1), down = place(x, z + 1), right = place(x + 1, z), left = place(x - 1, z);
-        int own = Pixels.trunk(here.cutout()), lean = Pixels.lean(here.cutout());
-        int above = up.tree() ? Pixels.trunk(up.cutout()) : own, below = down.tree() ? Pixels.trunk(down.cutout()) : own;
+        int own = here.trunk(), lean = here.lean();
+        int above = up.tree() ? up.trunk() : own, below = down.tree() ? down.trunk() : own;
         // Where the picture gives no hint, pairs start at even positions on the map.
         boolean front = own > above || own > below || own == above && own == below && (z - here.map().worldZ & 1) == 1;
         boolean rightSide = lean < 0 || lean == 0 && (x - here.map().worldX & 1) == 1;
@@ -258,19 +260,28 @@ public final class World {
         int partner = beside.tree() ? rightSide ? x - 1 : x + 1 : x;
         int leftX = rightSide ? partner : x, rightX = rightSide ? x : partner;
         int crown = front && up.tree() ? z - 1 : z, trunk = !front && down.tree() ? z + 1 : z;
-        c[top + 1] = treeCorner(false, rightSide, front, leftX, rightX, trunk, crown);
-        c[top + 2] = treeCorner(true, rightSide, front, leftX, rightX, crown, crown);
+        int otherZ = front ? z - 1 : z + 1;
+        boolean whole = beside.tree() && (front ? up : down).tree() && place(partner, otherZ).tree();
+        Shape low = whole ? Shape.tree(false, rightSide, front) : Shape.TREE_SINGLE_LOW;
+        Shape high = whole ? Shape.tree(true, rightSide, front) : Shape.TREE_SINGLE_HIGH;
+        c[top + 1] = treePart(low, rightSide, front, place(leftX, trunk), place(rightX, trunk), place(x, crown));
+        c[top + 2] = treePart(high, rightSide, front, place(leftX, crown), place(rightX, crown), place(x, crown));
     }
 
-    private String treeCorner(boolean high, boolean right, boolean front, int leftX, int rightX, int row, int crown) {
-        int[] l = place(leftX, row).cutout(), r = place(rightX, row).cutout();
-        l = high ? Pixels.leaves(l) : Pixels.fill(l);
-        r = high ? Pixels.leaves(r) : Pixels.fill(r);
-        // Walking around the tree, every side has the left half of the picture on your left.
-        int[] facing = front == right ? r : l, side = front == right ? l : r;
-        int[] top = Pixels.leaves(place(right ? rightX : leftX, crown).cutout());
-        if (front) top = Pixels.upsideDown(top);
-        return solid(new Art.Skin(facing, facing, side, side, top, Shape.tree(high, right, front)));
+    private record TreePart(Shape shape, boolean right, boolean front, GameMap a, int aId, GameMap b, int bId, GameMap top, int topId) { }
+    private final Map<TreePart, String> treeParts = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private String treePart(Shape shape, boolean right, boolean front, Place left, Place rightHalf, Place crown) {
+        return treeParts.computeIfAbsent(new TreePart(shape, right, front, left.map(), left.id(), rightHalf.map(), rightHalf.id(), crown.map(), crown.id()), k -> {
+            boolean trunk = shape.name().contains("LOW");
+            int[] l = trunk ? Pixels.fill(left.cutout()) : Pixels.leaves(left.cutout());
+            int[] r = trunk ? Pixels.fill(rightHalf.cutout()) : Pixels.leaves(rightHalf.cutout());
+            // Walking around the tree, every side has the left half of the picture on your left.
+            int[] facing = front == right ? r : l, side = front == right ? l : r;
+            int[] top = Pixels.leaves(crown.cutout());
+            if (front) top = Pixels.upsideDown(top);
+            return solid(new Art.Skin(facing, facing, side, side, top, shape));
+        });
     }
 
     /**

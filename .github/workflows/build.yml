@@ -66,13 +66,28 @@ jobs:
           mkdir -p run/pokemon
           python3 tests/make_test_cartridge.py run/pokemon/test.gba
           printf 'onboardAccessibility:false\ntutorialStep:none\npauseOnLostFocus:false\nrenderDistance:6\nguiScale:2\nskipMultiplayerWarning:true\n' > run/options.txt
-          timeout 1200 xvfb-run -a -s "-screen 0 1280x800x24" sh gradlew runClient -Pgametest --no-daemon > client.log 2>&1 || true
-          grep -vE "DEBUG" client.log | tail -150
+          : > client.log
+          for round in 1 2 3 4; do
+            q=$([ $round = 1 ] && echo false || echo true)
+            timeout -k 5 400 xvfb-run -a -s "-screen 0 1280x800x24" sh gradlew runClient -Pgametest -Pquick=$q --no-daemon > round.log 2>&1 &
+            job=$!; quiet=0
+            while kill -0 $job 2>/dev/null; do
+              sleep 5
+              if grep -q "Stopping!" round.log; then quiet=$((quiet+5)); fi
+              if [ $quiet = 45 ]; then
+                echo "STUCK in round $round" >> round.log
+                for p in $(jps -q); do timeout 20 jstack $p >> stuck.txt 2>&1 || true; done
+                pkill -9 -f BootstrapLauncher || true; pkill -9 -f runClient || true
+              fi
+            done
+            echo "ROUND $round finished, quiet=$quiet" >> round.log
+            cat round.log >> client.log
+          done
           ls run/screenshots
       - name: Save the pictures to the screenshots branch
         if: always()
         run: |
-          mkdir -p /tmp/out && cp run/screenshots/*.png /tmp/out/ || true
+          mkdir -p /tmp/out && cp run/screenshots/*.png stuck.txt /tmp/out/ || true
           grep -v DEBUG client.log | tail -3000 > /tmp/out/client.log
           cd /tmp/out && git init -q -b screenshots
           git add . && git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Pictures of ${GITHUB_SHA}"

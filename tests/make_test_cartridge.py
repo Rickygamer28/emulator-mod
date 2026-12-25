@@ -115,16 +115,16 @@ town = mp(["TTTTTTTTTTTTTTTTTTTT",
            "TT.HHHHH......CsCCTT",
            "TT.HHHHH.......p..TT",
            "TT.HHHHH.S.....p..TT",
-           "TT...p.........p....",
+           "TT...p.........p..TT",
            "TT...ppppppppppppppp",
            "TT.gggg..~~~~..p....",
            "TT.gggg..~~~~.....TT",
            "TT.gggg..~~~~.....TT",
            "TT.....LLLLLLLLL..TT",
-           "TT................TT",
+           "TT..............T.TT",
            "TTTTTTTTTTTTTTTTTTTT",
-           "TTTTTTTTTTTTTTTTTTTT"], 1, [(5, 6, 0, 0, 1)], [(4, 2, 0, 8)], [(9, 6, 'Test Town')])
-route = mp(["TTTTTTTTTT", "TTTTTTTTTT", "TTggggggTT", "TTgggg..TT", "..........", "..........", "TT.~~~..TT", "TT.~~~..TT", "TTTTTTTTTT", "TTTTTTTTTT"], 3, [], [(3, -2, 0, 9)])
+           "TTTTTTTTTTTTTTTTTTTT"], 1, [(5, 6, 0, 0, 1)], [(4, 4, 0, 8)], [(9, 6, 'Test Town')])
+route = mp(["TTTTTTTTTT", "TTTTTTTTTT", "TTggggggTT", "TTgggg..TT", "..........", "..........", "TT.~~~..TT", "TT.~~~..TT", "TTTTTTTTTT", "TTTTTTTTTT"], 3, [], [(3, -4, 0, 9)])
 room = mp(["WWWWWWWW", "WWWWWWWW", "ffffffff", "fBBfffff", "ffffffff", "fffMffff"], 8, [(3, 5, 0, 9, 0)])
 lift = mp(["WWWW", "WWWW", "ffff", "fMff"], 8, [(1, 3, 0, 127, 127)])
 groups = [[mp(["...", "...", "..."], 3) for _ in range(8)]+[route, town], [room, lift]]+[[mp(["ff", "ff"], 8)] for _ in range(32)]

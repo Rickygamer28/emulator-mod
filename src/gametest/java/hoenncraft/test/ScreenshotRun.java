@@ -22,7 +22,7 @@ import net.neoforged.neoforge.common.NeoForge;
 public final class ScreenshotRun {
     private static final String[][] SHOTS = {
         {"above", "tp @s 8 78 22 180 42"}, {"street", "tp @s 9.5 66 11.5 160 8"}, {"front", "tp @s 5.5 65 9.5 180 5"},
-        {"topdown", "tp @s 11 88 8 180 90"}, {"side", "tp @s 13 67 9 115 12"}, {"back", "tp @s 1.5 71 -1 -40 25"}, {"cliff", "tp @s 13 66.5 8 -160 8"}, {"door", "tp @s 5.5 65 6.29 180 10"} };
+        {"topdown", "tp @s 11 88 8 180 90"}, {"side", "tp @s 13 67 9 115 12"}, {"back", "tp @s 1.5 71 -1 -40 25"}, {"cliff", "tp @s 13 66.5 8 -160 8"}, {"lone", "tp @s 13 65.5 13.5 -90 5"}, {"door", "tp @s 5.5 65 6.29 180 10"} };
     private static int ticks = -1, shot;
 
     public ScreenshotRun(IEventBus bus) { NeoForge.EVENT_BUS.addListener(ScreenshotRun::tick); }
@@ -44,7 +44,7 @@ public final class ScreenshotRun {
         if (ticks < 200) return;
         int phase = (ticks - 200) % 120;
         if (phase == 0) {
-            if (shot >= SHOTS.length) { mc.stop(); return; }
+            if (shot >= SHOTS.length || Boolean.getBoolean("hoenncraft.quick") && shot >= 2) { mc.stop(); return; }
             mc.player.getAbilities().flying = !SHOTS[shot][0].equals("door");
             mc.player.onUpdateAbilities();
             mc.player.connection.sendCommand(SHOTS[shot][1]);

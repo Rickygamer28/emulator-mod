@@ -9,7 +9,9 @@ public enum Shape {
     TREE_LOW_LEFT_BACK, TREE_LOW_RIGHT_BACK, TREE_LOW_LEFT_FRONT, TREE_LOW_RIGHT_FRONT,
     TREE_HIGH_LEFT_BACK, TREE_HIGH_RIGHT_BACK, TREE_HIGH_LEFT_FRONT, TREE_HIGH_RIGHT_FRONT,
     // Roof slopes climb half a block per cell, so there is a lower and an upper version of each.
-    ROOF_FRONT_LOWER, ROOF_FRONT_UPPER, ROOF_BACK_LOWER, ROOF_BACK_UPPER, ROOF_RIDGE_LOWER, ROOF_RIDGE_UPPER;
+    ROOF_FRONT_LOWER, ROOF_FRONT_UPPER, ROOF_BACK_LOWER, ROOF_BACK_UPPER, ROOF_RIDGE_LOWER, ROOF_RIDGE_UPPER,
+    // A narrow tree on a single cell, for the odd ones that do not come in a full 2x2.
+    TREE_SINGLE_LOW, TREE_SINGLE_HIGH;
 
     /** From, to (height) and how far in from the edge of the tree. */
     private static final int[][] LOW = {{10, 12, 4}, {12, 15, 2}, {15, 16, 1}};
@@ -28,12 +30,23 @@ public enum Shape {
             boolean high = n >= 4, front = (n & 2) != 0, right = (n & 1) != 0;
             if (!high) corner(s, 0, 10, 16 - TRUNK, right, front, false);
             for (int[] band : high ? HIGH : LOW) corner(s, band[0], band[1], band[2], right, front, band[0] == 10 && !high);
+        } else if (this == TREE_SINGLE_LOW) {
+            single(s, 0, 10, 5);
+            single(s, 10, 13, 2);
+            single(s, 13, 16, 0);
+        } else if (this == TREE_SINGLE_HIGH) {
+            int[][] bands = {{0, 7, 0}, {7, 10, 1}, {10, 13, 3}, {13, 15, 5}};
+            for (int[] b : bands) single(s, b[0], b[1], b[2]);
         } else {
             int n = ordinal() - 9, base = (n & 1) * 8;
             int[] climb = n < 2 ? new int[] {8, 6, 4, 2} : n < 4 ? new int[] {2, 4, 6, 8} : new int[] {2, 4, 4, 2};
             for (int i = 0; i < 4; i++) box(s, 0, 0, i * 4, 16, base + climb[i], i * 4 + 4, "south", "north", "west", "east", "up");
         }
-        return "{\"render_type\":\"minecraft:solid\",\"textures\":{\"particle\":\"#south\"},\"elements\":[" + s.substring(1) + "]}";
+        return "{\"ambientocclusion\":false,\"render_type\":\"minecraft:solid\",\"textures\":{\"particle\":\"#south\"},\"elements\":[" + s.substring(1) + "]}";
+    }
+
+    private static void single(StringBuilder s, int y0, int y1, int inset) {
+        box(s, inset, y0, inset, 16 - inset, y1, 16 - inset, "south", "north", "west", "east", "up", "down");
     }
 
     /** One layer of a tree corner, showing only its outer sides. */

@@ -20,6 +20,13 @@ final class Colours {
         0x3AAFD9, "light_blue_wool", 0xF8C527, "yellow_wool", 0xED8DAC, "pink_wool", 0x70B919, "lime_wool",
         0xE2B2AE, "cherry_planks", 0x639C97, "prismarine" };
 
+    /** Every block these lists can produce. */
+    static java.util.List<String> all() {
+        java.util.List<String> names = new java.util.ArrayList<>();
+        for (Object[] list : new Object[][] {OUTDOOR, ROCK, BUILT}) for (int i = 1; i < list.length; i += 2) names.add((String) list[i]);
+        return names;
+    }
+
     static boolean isGreen(int c) {
         int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
         return g * 10 > r * 11 && g * 10 > b * 11;

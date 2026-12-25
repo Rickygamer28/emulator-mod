@@ -203,6 +203,14 @@ public final class World {
         for (int y = top + 3; y <= Math.max(wallTop, top + 3); y++) c[y] = wall;
     }
 
+    /** The names of all blocks that can appear, so they can be checked against the real game. */
+    public static List<String> blockNames() {
+        List<String> names = Colours.all();
+        names.addAll(List.of("barrier", "bedrock", "stone", "dirt", "sandstone", "water", "spruce_planks", "sand", "packed_ice", "grass_block",
+            "smooth_stone_slab", "stone_slab", "short_grass", "fern", "oak_log", "oak_leaves", "polished_andesite", "red_carpet"));
+        return names;
+    }
+
     // ---- moving around ----
 
     public Spot start() {

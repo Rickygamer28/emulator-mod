@@ -52,7 +52,9 @@ def house(x, y):                     # 80 x 80
         if wx <= x < wx+16 and 56 <= y < 70: return 13 if x in (wx, wx+15) or y in (56, 69) else 12 if x == wx+7 or y == 62 else 7 if y < 62 else 8
     return 6 if y % 8 == 7 else 5
 def wall(x, y): return 11 if y > 27 else 6 if x % 8 == 0 else 5
-def table(x, y): return 10 if x in (0, 15) or y in (0, 15) else 9 if y > 10 else 14
+def table(x, y):                     # 32 x 32, drawn from above and in front
+    if y < 22: return 10 if x in (0, 31) or y in (0, 21) else 14
+    return 10 if x in (1, 2, 29, 30) else 9 if y < 25 and 2 < x < 29 else 0
 def black(x, y): return 13
 
 gfx, meta, behav, names = [bytes(32)], [], [], {}
@@ -74,7 +76,9 @@ for ty in range(2):
     for tx in range(2): add(f'tree{tx}{ty}', G, tiles(tree, tx*16, ty*16, 1))
 for hy in range(5):
     for hx in range(5): add(f'house{hx}{hy}', G, tiles(house, hx*16, hy*16, 2), 105 if (hx, hy) == (2, 4) else 0)
-add('floor', tiles(floor, 0, 0, 0)); add('mat', tiles(mat, 0, 0, 0), None, 101); add('table', tiles(table, 0, 0, 2))
+add('floor', tiles(floor, 0, 0, 0)); add('mat', tiles(mat, 0, 0, 0), None, 101); F = tiles(floor, 0, 0, 0)
+for ty in range(2):
+    for tx in range(2): add(f'table{tx}{ty}', F, tiles(table, tx*16, ty*16, 2))
 add('wall0', tiles(wall, 0, 0, 2)); add('wall1', tiles(wall, 0, 16, 2))
 def tileset(sec):
     return put(bytes([1, sec, 0, 0])+P(put(lz(b''.join(gfx))))+P(put(b''.join(struct.pack('<16H', *map(rgb, p)) for p in (PALS*6)[:16])))
@@ -83,7 +87,7 @@ T, S = tileset(0), tileset(1)
 
 # ---- maps: letter -> (tile, blocked, elevation)
 K = {'.': ('grass', 0, 3), 'g': ('tall', 0, 3), 'p': ('path', 0, 3), '~': ('water', 0, 1), 'C': ('cliff', 1, 0), 'h': ('grass', 0, 4), 's': ('path', 0, 0),
-     'S': ('sign', 1, 0), 'L': ('ledge', 1, 3), 'f': ('floor', 0, 3), 'M': ('mat', 0, 3), 'B': ('table', 1, 0)}
+     'S': ('sign', 1, 0), 'L': ('ledge', 1, 3), 'f': ('floor', 0, 3), 'M': ('mat', 0, 3)}
 def enc(t): return bytes(0 if c == ' ' else 0xBB+ord(c)-65 if c.isupper() else 0xD5+ord(c)-97 for c in t)+b'\xff'
 def script(t): return put(b'\x0f\x00'+P(put(enc(t)))+b'\x09\x03\x02')
 def mp(rows, typ, warps=[], conns=[], signs=[]):
@@ -98,7 +102,8 @@ def mp(rows, typ, warps=[], conns=[], signs=[]):
                 while x0 and r[x0-1] == 'H': x0 -= 1
                 y0 = y
                 while rows[y0-1][x] == 'H': y0 -= 1
-                n, b, e = f'house{x-x0}{y-y0}', 1, 0
+                n, b, e = f'house{x-x0}{y-y0}', y > y0, 0 if y > y0 else 3  # you can walk behind the top of the roof
+            elif ch == 'B': n, b, e = f'table{(x-1) & 1}{(y-3) & 1}', 1, 0
             else: n, b, e = K[ch]
             cells.append(names[n] | b << 10 | e << 12)
     bd = put(struct.pack('<4H', *(names[f'tree{x}{y}'] for y in range(2) for x in range(2))))
@@ -125,7 +130,7 @@ town = mp(["TTTTTTTTTTTTTTTTTTTT",
            "TTTTTTTTTTTTTTTTTTTT",
            "TTTTTTTTTTTTTTTTTTTT"], 1, [(5, 6, 0, 0, 1)], [(4, 4, 0, 8)], [(9, 6, 'Test Town')])
 route = mp(["TTTTTTTTTT", "TTTTTTTTTT", "TTggggggTT", "TTgggg..TT", "..........", "..........", "TT.~~~..TT", "TT.~~~..TT", "TTTTTTTTTT", "TTTTTTTTTT"], 3, [], [(3, -4, 0, 9)])
-room = mp(["WWWWWWWW", "WWWWWWWW", "ffffffff", "fBBfffff", "ffffffff", "fffMffff"], 8, [(3, 5, 0, 9, 0)])
+room = mp(["WWWWWWWW", "WWWWWWWW", "ffffffff", "fBBfffff", "fBBfffff", "ffffffff", "ffffMfff"], 8, [(4, 6, 0, 9, 0)])
 lift = mp(["WWWW", "WWWW", "ffff", "fMff"], 8, [(1, 3, 0, 127, 127)])
 groups = [[mp(["...", "...", "..."], 3) for _ in range(8)]+[route, town], [room, lift]]+[[mp(["ff", "ff"], 8)] for _ in range(32)]
 moved = 'moved' in sys.argv[2:]

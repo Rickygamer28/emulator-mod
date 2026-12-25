@@ -20,24 +20,44 @@ final class Pixels {
         return out;
     }
 
-    /**
-     * A plain stretch of the same wall, taken from its outer ends where there are no windows or doors. The first pixel
-     * is skipped because that is the outline.
-     */
-    static int[] plain(List<int[]> row) {
-        int wide = row.size() * 16;
+    /** A quarter of a tile (8x8), blown up to fill a whole block. */
+    static int[] quarter(int[] px, int right, int low) {
         int[] out = new int[256];
-        for (int y = 0; y < 16; y++) {
-            Map<Integer, Integer> count = new HashMap<>();
-            for (int side = 0; side < 2; side++) for (int i = 0, seen = 0; i < wide && seen < 6; i++) {
-                int x = side == 0 ? i : wide - 1 - i, c = row.get(x >> 4)[y * 16 + (x & 15)];
-                if (c != 0 && seen++ > 0) count.merge(c, 1, Integer::sum);
-            }
-            int best = count.entrySet().stream().max(Map.Entry.<Integer, Integer>comparingByValue()
-                .thenComparing(Map.Entry.comparingByKey())).map(Map.Entry::getKey).orElse(0);
-            Arrays.fill(out, y * 16, y * 16 + 16, best);
+        for (int i = 0; i < 256; i++) out[i] = px[(low * 8 + (i >> 5)) * 16 + right * 8 + (i >> 1 & 7)];
+        return out;
+    }
+    static int[] flat(int argb) {
+        int[] out = new int[256];
+        Arrays.fill(out, argb | 0xFF000000);
+        return out;
+    }
+
+    /**
+     * The quarter that a surface is mostly made of: the one that repeats the most, without glass or thick outlines.
+     * Used for the sides the game never shows.
+     */
+    static int[] material(List<int[]> tiles) {
+        Map<java.nio.IntBuffer, Integer> count = new java.util.LinkedHashMap<>();
+        for (int[] t : tiles) for (int q = 0; q < 4; q++) {
+            int[] part = quarter(t, q & 1, q >> 1);
+            if (!seeThrough(part)) count.merge(java.nio.IntBuffer.wrap(part), 1, Integer::sum);
         }
-        return fill(out);
+        int[] best = null;
+        double top = -1e9;
+        for (Map.Entry<java.nio.IntBuffer, Integer> e : count.entrySet()) {
+            int[] px = e.getKey().array();
+            int dark = 0, glass = 0, min = 999, max = 0;
+            for (int c : px) {
+                int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255, v = Math.max(r, Math.max(g, b));
+                if (v < 110) dark++;
+                if (b > r + 24) glass++;
+                min = Math.min(min, v);
+                max = Math.max(max, v);
+            }
+            double score = Math.min(8, e.getValue()) - dark / 20.0 - glass / 25.0 - (max - min) / 60.0;
+            if (score > top) { top = score; best = px; }
+        }
+        return best == null ? tiles.isEmpty() ? flat(0x909090) : fill(quarter(tiles.get(0), 0, 0)) : best;
     }
 
     /** Gives every see-through pixel the colour of the nearest drawn one. */

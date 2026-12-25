@@ -46,8 +46,8 @@ public final class HoennTest {
         World world = GameFile.world();
         if (world == null) { helper.fail(GameFile.problem()); return; }
         // Every block name the world asks for must really exist.
-        World.Spot in = world.destination(5, 6);
-        for (int[] at : new int[][] {{0, 0}, {5, 5}, {12, 3}, {-40, -40}, {(int) in.x(), (int) in.z()}}) {
+        World.Spot in = world.destination(10, 12);
+        for (int[] at : new int[][] {{0, 0}, {10, 10}, {24, 6}, {-40, -40}, {(int) in.x(), (int) in.z()}}) {
             ChunkPos where = new ChunkPos(at[0] >> 4, at[1] >> 4);
             ProtoChunk chunk = new ProtoChunk(where, UpgradeData.EMPTY, size, registries.registryOrThrow(Registries.BIOME), null);
             stem.generator().fillFromNoise(Blender.empty(), null, null, chunk).join();

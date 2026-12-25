@@ -6,6 +6,7 @@ import hoenncraft.core.Art;
 import hoenncraft.core.World;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
@@ -22,12 +23,14 @@ import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.level.storage.LevelResource;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
+import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import org.slf4j.Logger;
@@ -45,8 +48,12 @@ public final class HoennCraft {
     private static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(ID);
     private static final ResourceLocation STEP = ResourceLocation.fromNamespaceAndPath(ID, "hoenn_stairs");
 
+    private static final ResourceLocation PACE = ResourceLocation.fromNamespaceAndPath(ID, "hoenn_pace");
+    /** Goes up whenever Hoenn is laid out differently, so that worlds made by older versions get rebuilt. */
+    private static final int LAYOUT = 4;
+
     // Names of the notes kept on each player.
-    private static final String HOME = "hoenncraft_home", LAST_WARP = "hoenncraft_last_warp", WAITING = "hoenncraft_waiting";
+    private static final String HOME = "hoenncraft_home", LAST_WARP = "hoenncraft_last_warp", WAITING = "hoenncraft_waiting", LAID_OUT = "hoenncraft_layout";
 
     public HoennCraft(IEventBus modBus) {
         GENERATORS.register("hoenn", () -> HoennGenerator.CODEC);
@@ -58,6 +65,7 @@ public final class HoennCraft {
         NeoForge.EVENT_BUS.addListener(HoennCraft::tick);
         NeoForge.EVENT_BUS.addListener(HoennCraft::login);
         NeoForge.EVENT_BUS.addListener(HoennCraft::read);
+        NeoForge.EVENT_BUS.addListener(HoennCraft::refresh);
         try {
             Files.createDirectories(GameFile.folder());
         } catch (IOException e) {
@@ -116,6 +124,7 @@ public final class HoennCraft {
         player.teleportTo(level, spot.x(), spot.y(), spot.z(), player.getYRot(), player.getXRot());
         // Do not use a door again until the player has stepped off the one they arrived on.
         player.getPersistentData().putBoolean(WAITING, true);
+        player.getPersistentData().putInt(LAID_OUT, LAYOUT);
     }
 
     /** Doors, ladders and exit mats. */
@@ -127,6 +136,12 @@ public final class HoennCraft {
         if (step != null && here != step.hasModifier(STEP)) {
             if (here) step.addTransientModifier(new AttributeModifier(STEP, 0.5, AttributeModifier.Operation.ADD_VALUE));
             else step.removeModifier(STEP);
+        }
+        // Tiles are two blocks wide, so walk a bit faster to keep the game's pace.
+        AttributeInstance speed = player.getAttribute(Attributes.MOVEMENT_SPEED);
+        if (speed != null && here != speed.hasModifier(PACE)) {
+            if (here) speed.addTransientModifier(new AttributeModifier(PACE, 0.4, AttributeModifier.Operation.ADD_MULTIPLIED_BASE));
+            else speed.removeModifier(PACE);
         }
         if (!here) return;
         World world = GameFile.world();
@@ -164,10 +179,33 @@ public final class HoennCraft {
         if (text != null) event.getEntity().sendSystemMessage(Component.literal(text));
     }
 
+    /** Puts an outdated Hoenn aside before the world opens, so the new version can build it again. Nothing is deleted. */
+    private static void refresh(ServerAboutToStartEvent event) {
+        Path hoenn = event.getServer().getWorldPath(LevelResource.ROOT).resolve("dimensions").resolve(ID).resolve("hoenn");
+        Path note = hoenn.resolve("layout.txt");
+        try {
+            if (Files.exists(note) && Files.readString(note).trim().equals(String.valueOf(LAYOUT))) return;
+            if (Files.exists(hoenn)) {
+                Path old = hoenn.resolveSibling("hoenn_old_" + System.currentTimeMillis());
+                Files.move(hoenn, old);
+                LOG.info("Hoenn was made by another version; rebuilding it. The old one is kept in {}", old);
+            }
+            Files.createDirectories(hoenn);
+            Files.writeString(note, String.valueOf(LAYOUT));
+        } catch (IOException e) {
+            LOG.error("Could not rebuild Hoenn", e);
+        }
+    }
+
     private static void login(PlayerEvent.PlayerLoggedInEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player && player.level().dimension() == HOENN && GameFile.world() == null) {
+        if (!(event.getEntity() instanceof ServerPlayer player) || player.level().dimension() != HOENN) return;
+        World world = GameFile.world();
+        if (world == null) {
             player.sendSystemMessage(Component.literal(GameFile.problem()));
             leave(player);
+        } else if (player.getPersistentData().getInt(LAID_OUT) != LAYOUT) {
+            send(player, player.serverLevel(), world.start());
+            player.sendSystemMessage(Component.literal("Hoenn was rebuilt by the new version, so you are back in Littleroot."));
         }
     }
 }

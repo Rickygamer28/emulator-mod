@@ -34,10 +34,10 @@ final class Tiles {
     }
 
     /** All 256 pixels of a metatile, in reading order, as RGB. */
-    int[] pixels(int primary, int secondary, int id) { return pixels(primary, secondary, id, Set.of()); }
+    int[] pixels(int primary, int secondary, int id) { return pixels(primary, secondary, id, Set.of(), Set.of()); }
 
     /** The same as ARGB, leaving out whatever shows plain ground behind the object. */
-    int[] pixels(int primary, int secondary, int id, Set<Integer> ground) {
+    int[] pixels(int primary, int secondary, int id, Set<Integer> ground, Set<Integer> groundColours) {
         int[] out = new int[256];
         int at = metatile(primary, secondary, id);
         for (int quarter = 0; quarter < 4; quarter++) {
@@ -46,14 +46,36 @@ final class Tiles {
             for (int px = 0; px < 64; px++) {
                 int c = pixel(primary, secondary, top, px);
                 int alpha = 0xFF000000;
+                boolean drawn = c >= 0;
                 if (c < 0) {
                     c = pixel(primary, secondary, bottom, px);
                     if (plain) alpha = 0;
                 }
                 if (c < 0) c = 0;
-                int rgb = (c & 31) * 255 / 31 << 16 | (c >> 5 & 31) * 255 / 31 << 8 | (c >> 10 & 31) * 255 / 31;
+                int rgb = rgb(c);
+                if (alpha != 0 && !drawn && groundColours.contains(0xFF000000 | rgb)) alpha = 0;
                 out[((quarter >> 1) * 8 + (px >> 3)) * 16 + (quarter & 1) * 8 + (px & 7)] = alpha == 0 ? 0 : alpha | rgb;
             }
+        }
+        return out;
+    }
+
+    private static int rgb(int c) { return (c & 31) * 255 / 31 << 16 | (c >> 5 & 31) * 255 / 31 << 8 | (c >> 10 & 31) * 255 / 31; }
+
+    /** True when the upper layer of this tile is drawn over the player: roofs and treetops you can walk behind. */
+    private boolean overhead(int primary, int secondary, int id) {
+        int set = id < SPLIT ? primary : secondary, attrs = set < 0 ? -1 : rom.ptr(set + 0x10);
+        return attrs >= 0 && rom.u16(attrs + (id % SPLIT) * 2) >> 12 == 0;
+    }
+
+    /** Only the part above the player's head, or only the part below it. */
+    int[] layer(int primary, int secondary, int id, boolean above) {
+        int[] out = new int[256];
+        int at = metatile(primary, secondary, id);
+        if (at < 0 || above && !overhead(primary, secondary, id)) return out;
+        for (int quarter = 0; quarter < 4; quarter++) for (int px = 0; px < 64; px++) {
+            int c = pixel(primary, secondary, rom.u16(at + (quarter + (above ? 4 : 0)) * 2), px);
+            if (c >= 0) out[((quarter >> 1) * 8 + (px >> 3)) * 16 + (quarter & 1) * 8 + (px & 7)] = 0xFF000000 | rgb(c);
         }
         return out;
     }

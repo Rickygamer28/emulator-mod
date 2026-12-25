@@ -21,8 +21,9 @@ import net.neoforged.neoforge.common.NeoForge;
 @Mod(value = HoennCraft.ID, dist = Dist.CLIENT)
 public final class ScreenshotRun {
     private static final String[][] SHOTS = {
-        {"above", "tp @s 8 78 22 180 42"}, {"street", "tp @s 9.5 66 11.5 160 8"}, {"front", "tp @s 5.5 65 9.5 180 5"},
-        {"topdown", "tp @s 11 88 8 180 90"}, {"side", "tp @s 13 67 9 115 12"}, {"back", "tp @s 1.5 71 -1 -40 25"}, {"cliff", "tp @s 13 66.5 8 -160 8"}, {"lone", "tp @s 13 65.5 13.5 -90 5"}, {"door", "tp @s 5.5 65 6.29 180 10"} };
+        {"above", "tp @s 17 88 42 180 40"}, {"street", "tp @s 19 65 23 160 -2"}, {"side", "tp @s 26 69 18 115 10"},
+        {"back", "tp @s 3 73 0 -40 25"}, {"cliff", "tp @s 26 67 17 -160 5"}, {"lone", "tp @s 25 65.5 27 -90 5"},
+        {"topdown", "tp @s 22 110 16 180 90"}, {"door", "tp @s 11 65 14.29 180 0"}, {"room", "tp @s ~-3 68 ~2 -160 30"} };
     private static int ticks = -1, shot;
 
     public ScreenshotRun(IEventBus bus) { NeoForge.EVENT_BUS.addListener(ScreenshotRun::tick); }

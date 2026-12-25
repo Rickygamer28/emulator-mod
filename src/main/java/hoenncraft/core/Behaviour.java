@@ -4,7 +4,7 @@ package hoenncraft.core;
 final class Behaviour {
     static final int TALL_GRASS = 2, LONG_GRASS = 3, DEEP_SAND = 6, SHALLOW_WATER = 23,
         ICE = 32, SAND = 33, ASH_GRASS = 36, FOOTPRINTS = 37, THIN_ICE = 38, CRACKED_ICE = 39,
-        CAVE_DOOR = 96, HOUSE_DOOR = 105, WATER_DOOR = 108, GYM_DOOR = 141;
+        CAVE_DOOR = 96, HOUSE_DOOR = 105, WATER_DOOR = 108, GYM_DOOR = 141, LEDGE_SOUTH = 59;
 
     static boolean isWater(int b) { return b >= 16 && b <= 21 || b == 24 || b == 26 || b >= 80 && b <= 83; }
     static boolean isLedge(int b) { return b >= 56 && b <= 63; }

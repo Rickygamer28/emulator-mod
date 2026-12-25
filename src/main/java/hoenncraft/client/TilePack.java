@@ -62,10 +62,10 @@ final class TilePack implements PackResources {
             + "\"up\":{\"uv\":[0,0,16,16],\"texture\":\"#all\"},\"down\":{\"uv\":[0,16,16,0],\"texture\":\"#all\"}}}]}"));
         // Tall grass: rows of low tufts, using the lower half of the picture.
         StringBuilder tuft = new StringBuilder("{\"ambientocclusion\":false,\"render_type\":\"minecraft:cutout\",\"textures\":{\"particle\":\"#all\"},\"elements\":[");
-        for (int at : new int[] {4, 12}) {
+        for (int at : new int[] {8, 24}) {
             String uv = "{\"uv\":[0,8,16,16],\"texture\":\"#all\"}";
-            tuft.append("{\"from\":[0,0,").append(at).append("],\"to\":[16,8,").append(at).append("],\"shade\":false,\"faces\":{\"north\":").append(uv).append(",\"south\":").append(uv).append("}},");
-            tuft.append("{\"from\":[").append(at).append(",0,0],\"to\":[").append(at).append(",8,16],\"shade\":false,\"faces\":{\"west\":").append(uv).append(",\"east\":").append(uv).append("}}").append(at == 4 ? "," : "]}");
+            tuft.append("{\"from\":[0,0,").append(at).append("],\"to\":[32,16,").append(at).append("],\"shade\":false,\"faces\":{\"north\":").append(uv).append(",\"south\":").append(uv).append("}},");
+            tuft.append("{\"from\":[").append(at).append(",0,0],\"to\":[").append(at).append(",16,32],\"shade\":false,\"faces\":{\"west\":").append(uv).append(",\"east\":").append(uv).append("}}").append(at == 4 ? "," : "]}");
         }
         out.put("models/block/tuft.json", utf8(tuft.toString()));
         for (Shape shape : Shape.values()) if (shape != Shape.CUBE) out.put("models/block/" + shape.id() + ".json", utf8(shape.model()));
@@ -109,11 +109,8 @@ final class TilePack implements PackResources {
         }
         return switch (family) {
             case GROUND, MODEL -> "{\"parent\":\"minecraft:block/cube_all\",\"textures\":{\"all\":\"" + texture + "\"}}";
-            case OBJECT -> "{\"parent\":\"minecraft:block/cube_all\",\"render_type\":\"minecraft:cutout\",\"textures\":{\"all\":\"" + texture + "\"}}";
             case FLAT -> "{\"parent\":\"hoenncraft:block/flat\",\"textures\":{\"all\":\"" + texture + "\"}}";
-            // The same trick that gives held items their thickness turns a flat picture into a pixel model.
-            case STANDING -> "{\"parent\":\"minecraft:item/generated\",\"render_type\":\"minecraft:cutout\",\"textures\":{\"layer0\":\""
-                + texture + "\",\"particle\":\"" + texture + "\"}}";
+            case STANDING -> Shape.standing(skin.south(), texture);
             case GRASS -> "{\"parent\":\"hoenncraft:block/tuft\",\"textures\":{\"all\":\"" + texture + "\"}}";
         };
     }

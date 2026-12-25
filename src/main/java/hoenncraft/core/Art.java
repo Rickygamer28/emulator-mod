@@ -18,12 +18,11 @@ public final class Art {
     public static final int PER_BLOCK = 256;
 
     public enum Family {
-        /** Solid cube. */ GROUND(32),
-        /** Cube with see-through parts. */ OBJECT(12),
-        /** Flat picture lying on top of water. */ FLAT(6),
-        /** Upright pixel model that blocks the way. */ STANDING(10),
-        /** Upright pixel model you can walk through. */ GRASS(4),
-        /** Trees and roofs. */ MODEL(24);
+        /** Solid cube. */ GROUND(96),
+        /** Flat picture lying on top of water. */ FLAT(8),
+        /** Upright pixel model that blocks the way. */ STANDING(8),
+        /** Upright pixel model you can walk through. */ GRASS(2),
+        /** Trees and roofs. */ MODEL(56);
 
         public final int blocks;
         Family(int blocks) { this.blocks = blocks; }

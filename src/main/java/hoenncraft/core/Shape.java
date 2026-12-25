@@ -58,9 +58,40 @@ public enum Shape {
     }
 
     private static void box(StringBuilder s, int x0, int y0, int z0, int x1, int y1, int z1, String... faces) {
-        s.append(",{\"from\":[" + x0 + "," + y0 + "," + z0 + "],\"to\":[" + x1 + "," + y1 + "," + z1 + "],\"faces\":{");
-        for (int i = 0; i < faces.length; i++)
-            s.append(i == 0 ? "" : ",").append("\"").append(faces[i]).append("\":{\"texture\":\"#").append(faces[i].equals("down") ? "up" : faces[i]).append("\"}");
+        // Trees are drawn at tile size, and a tile is two blocks wide. Roof pieces are already the size of a block.
+        int k = faces.length == 5 ? 1 : 2;
+        s.append(",{\"from\":[" + x0 * k + "," + y0 * k + "," + z0 * k + "],\"to\":[" + x1 * k + "," + y1 * k + "," + z1 * k + "],\"faces\":{");
+        for (int i = 0; i < faces.length; i++) {
+            int[] uv = switch (faces[i]) {
+                case "south" -> new int[] {x0, 16 - y1, x1, 16 - y0};
+                case "north" -> new int[] {16 - x1, 16 - y1, 16 - x0, 16 - y0};
+                case "west" -> new int[] {z0, 16 - y1, z1, 16 - y0};
+                case "east" -> new int[] {16 - z1, 16 - y1, 16 - z0, 16 - y0};
+                default -> new int[] {x0, z0, x1, z1};
+            };
+            s.append(i == 0 ? "" : ",").append("\"").append(faces[i]).append("\":{\"uv\":").append(java.util.Arrays.toString(uv))
+                .append(",\"texture\":\"#").append(faces[i].equals("down") ? "up" : faces[i]).append("\"}");
+        }
         s.append("}}");
+    }
+
+    /** Gives a flat picture some thickness, pixel by pixel: signs, posts and plants. Two blocks tall and wide. */
+    public static String standing(int[] px, String texture) {
+        StringBuilder s = new StringBuilder();
+        boolean[] done = new boolean[256];
+        for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) {
+            if (done[y * 16 + x] || px[y * 16 + x] == 0) continue;
+            int x1 = x, y1 = y + 1;
+            while (x1 < 16 && px[y * 16 + x1] != 0 && !done[y * 16 + x1]) x1++;
+            grow:
+            for (; y1 < 16; y1++) for (int i = x; i < x1; i++) if (px[y1 * 16 + i] == 0 || done[y1 * 16 + i]) break grow;
+            for (int b = y; b < y1; b++) for (int a = x; a < x1; a++) done[b * 16 + a] = true;
+            s.append(",{\"from\":[" + x * 2 + "," + (16 - y1) * 2 + ",14],\"to\":[" + x1 * 2 + "," + (16 - y) * 2 + ",18],\"faces\":{");
+            int[][] uv = {{x, y, x1, y1}, {x1, y, x, y1}, {x, y, x + 1, y1}, {x1 - 1, y, x1, y1}, {x, y, x1, y + 1}, {x, y1 - 1, x1, y1}};
+            String[] names = {"south", "north", "west", "east", "up", "down"};
+            for (int f = 0; f < 6; f++) s.append(f == 0 ? "" : ",").append("\"" + names[f] + "\":{\"uv\":" + java.util.Arrays.toString(uv[f]) + ",\"texture\":\"#all\"}");
+            s.append("}}");
+        }
+        return "{\"ambientocclusion\":false,\"textures\":{\"all\":\"" + texture + "\",\"particle\":\"" + texture + "\"},\"elements\":[" + (s.isEmpty() ? "" : s.substring(1)) + "]}";
     }
 }

@@ -27,7 +27,7 @@ public final class GameMap {
 
     final Kind[] kind;
     final int[] id, colour, behaviour;
-    /** Ground height above the base level, in half blocks. */
+    /** Ground height above the base level, in blocks. */
     final int[] height;
     /** How many blocks a solid cell rises above its ground. */
     final int[] rise;
@@ -153,7 +153,7 @@ public final class GameMap {
         return i >= 0 && Behaviour.isDoor(behaviour[i]);
     }
 
-    /** Elevation 1 is water and 3 is normal ground; every level above that is one block higher. */
+    /** Elevation 1 is water and 3 is normal ground; every level above that is two blocks (one tile) higher. */
     private static int level(int elevation) { return elevation <= 3 ? 0 : (elevation - 3) * 2; }
 
     private void computeHeights() {
@@ -208,30 +208,33 @@ public final class GameMap {
             .thenComparing(Map.Entry.comparingByKey())).map(Map.Entry::getKey).orElse(1);
         // Something seen only once or twice may well be a doormat or a doorway rather than ground.
         count.forEach((tile, n) -> { if (n > 2 || tile == plain) tiles.collectGround(primary, secondary, tile, groundTiles); });
+        if (!inside()) for (int c : picture(plain)) plainColours.add(c);
     }
 
     int plain() { return plain; }
     /** Answers worked out before, so big maps load quickly. */
-    final Map<Integer, String> groundNames = new ConcurrentHashMap<>();
-    final Map<Long, int[]> plainRows = new ConcurrentHashMap<>();
+    final Map<Long, String> names = new ConcurrentHashMap<>();
+    private final Map<Integer, int[]> pictures = new ConcurrentHashMap<>(), floors = new ConcurrentHashMap<>(), overheads = new ConcurrentHashMap<>();
+    private final Set<Integer> plainColours = new HashSet<>();
 
-    /** The plain version of one line of a building, from all of that building's tiles in the line. */
-    int[] plainRow(int x, int z) {
-        House h = house[index(x, z)];
-        int first = x;
-        while (index(first - 1, z) >= 0 && house[index(first - 1, z)] == h) first--;
-        int from = first;
-        return plainRows.computeIfAbsent((long) z << 32 | first, k -> {
-            List<int[]> row = new ArrayList<>();
-            for (int i = from; index(i, z) >= 0 && house[index(i, z)] == h; i++) row.add(cutout(id[index(i, z)]));
-            return Pixels.plain(row);
+    /** What you walk on: the tile without anything that hangs over it. */
+    int[] floor(int metatile) {
+        return floors.computeIfAbsent(metatile, t -> {
+            if (Pixels.solid(overhead(t)) == 0) return picture(t);
+            int[] px = tiles.layer(primary, secondary, t, false);
+            return Pixels.solid(px) < 200 ? picture(plain) : Pixels.fill(px);
         });
     }
+    /** What hangs over the player on this tile: the top of a roof, a tree or a tall plant. */
+    int[] overhead(int metatile) { return overheads.computeIfAbsent(metatile, t -> tiles.layer(primary, secondary, t, true)); }
+    int[] overheadAt(int x, int z) { return walkable(x, z) ? overhead(id[index(x, z)]) : new int[256]; }
 
     int[] picture(int metatile) {
-        int[] px = tiles.pixels(primary, secondary, metatile);
-        for (int i = 0; i < 256; i++) px[i] |= 0xFF000000;
-        return px;
+        return pictures.computeIfAbsent(metatile, t -> {
+            int[] px = tiles.pixels(primary, secondary, t);
+            for (int i = 0; i < 256; i++) px[i] |= 0xFF000000;
+            return px;
+        });
     }
 
     private final Map<Integer, int[]> treeHints = new ConcurrentHashMap<>();
@@ -242,14 +245,14 @@ public final class GameMap {
 
     /** Just the object, without the ground around it. */
     int[] cutout(int metatile) {
-        return cutouts.computeIfAbsent(metatile, t -> tiles.pixels(primary, secondary, t, groundTiles));
+        return cutouts.computeIfAbsent(metatile, t -> tiles.pixels(primary, secondary, t, groundTiles, plainColours));
     }
 
     /** Blades of grass: whatever is not one of the colours of the plain ground. */
     int[] blades(int metatile) {
         Set<Integer> ground = new HashSet<>();
         for (int c : picture(plain)) ground.add(c);
-        int[] px = picture(metatile);
+        int[] px = picture(metatile).clone();
         for (int i = 0; i < 256; i++) if (ground.contains(px[i])) px[i] = 0;
         return px;
     }
@@ -268,6 +271,10 @@ public final class GameMap {
             for (int i : cells) minZ = Math.min(minZ, i / width);
             int rows = w.z - minZ + 1;
             House built = new House(height[start], rows >= 6 ? 3 : rows >= 3 ? 2 : 1);
+            List<int[]> front = new ArrayList<>(), top = new ArrayList<>();
+            for (int i : cells) if (i != start) (i / width > w.z - built.wallRows ? front : top).add(cutout(id[i]));
+            built.wall = Pixels.material(front);
+            built.roof = top.isEmpty() ? built.wall : Pixels.material(top);
             for (int i : cells) {
                 house[i] = built;
                 height[i] = height[start];
@@ -289,12 +296,27 @@ public final class GameMap {
             for (int[] d : new int[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
                 int nx = x + d[0], nz = z + d[1], j = index(nx, nz);
                 if (j < 0 || seen[j] || Math.abs(nx - w.x) > reach || nz > w.z || nz < w.z - up) continue;
-                if (kind[j] != Kind.ROCK && kind[j] != Kind.SOLID) continue;
+                if (!isMass(j)) continue;
+                // A letterbox beside the house: it has text and nothing above it.
+                if (text[j] != null && !isMass(index(nx, nz - 1))) continue;
                 seen[j] = true;
                 queue.add(j);
             }
         }
         return cells;
+    }
+
+    private boolean isMass(int i) { return i >= 0 && (kind[i] == Kind.ROCK || kind[i] == Kind.SOLID); }
+
+    /** The back wall of a room, drawn upright across its first two rows. */
+    boolean isWall(int x, int z) {
+        int i = index(x, z);
+        return inside() && i >= 0 && isMass(i) && (z == 0 || z == 1 && isMass(index(x, 0)));
+    }
+    /** Tables, counters, fences: things that are seen from the front and from above at once. */
+    boolean isFurniture(int x, int z) {
+        int i = index(x, z);
+        return i >= 0 && house[i] == null && !isWall(x, z) && rise[i] > 0 && (kind[i] == Kind.SOLID || inside() && kind[i] == Kind.ROCK);
     }
 
     /** How many cells of the same house follow in one direction. */

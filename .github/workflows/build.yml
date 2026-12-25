@@ -1,7 +1,7 @@
 name: Build mod
 on:
   push:
-    branches-ignore: [builds]
+    branches-ignore: [builds, screenshots]
   workflow_dispatch:
 permissions:
   contents: read
@@ -49,3 +49,33 @@ jobs:
           python3 tests/make_test_cartridge.py run/pokemon/test.gba
           sh gradlew runGameTestServer -Pgametest --no-daemon --stacktrace 2>&1 | tee test.log
           grep -q "HOENN TEST PASSED" test.log
+  screenshots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: sudo apt-get update -q && sudo apt-get install -yq xvfb libgl1-mesa-dri libglx-mesa0
+      - name: Play the mod with invented maps and take pictures
+        run: |
+          mkdir -p run/pokemon
+          python3 tests/make_test_cartridge.py run/pokemon/test.gba
+          printf 'onboardAccessibility:false\ntutorialStep:none\npauseOnLostFocus:false\nrenderDistance:6\nguiScale:2\nskipMultiplayerWarning:true\n' > run/options.txt
+          timeout 1200 xvfb-run -a -s "-screen 0 1280x800x24" sh gradlew runClient -Pgametest --no-daemon > client.log 2>&1 || true
+          grep -vE "DEBUG" client.log | tail -150
+          ls run/screenshots
+      - name: Save the pictures to the screenshots branch
+        if: always()
+        run: |
+          mkdir -p /tmp/out && cp run/screenshots/*.png /tmp/out/ || true
+          grep -v DEBUG client.log | tail -3000 > /tmp/out/client.log
+          cd /tmp/out && git init -q -b screenshots
+          git add . && git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Pictures of ${GITHUB_SHA}"
+          git push -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}" screenshots
+        env:
+          TOKEN: ${{ github.token }}

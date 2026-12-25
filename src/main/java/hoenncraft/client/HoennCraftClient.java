@@ -17,6 +17,7 @@ import net.neoforged.neoforge.common.NeoForge;
 @Mod(value = HoennCraft.ID, dist = Dist.CLIENT)
 public final class HoennCraftClient {
     public HoennCraftClient(IEventBus modBus) {
+        modBus.addListener(TilePack::register);
         NeoForge.EVENT_BUS.addListener(HoennCraftClient::addButton);
     }
 
@@ -37,7 +38,16 @@ public final class HoennCraftClient {
             mc.setScreen(null);
             return;
         }
-        mc.player.connection.sendCommand(leaving ? "hoenn leave" : "hoenn");
         mc.setScreen(null);
+        if (!leaving && GameFile.world() != null && !TilePack.upToDate()) {
+            // The game file was added while Minecraft was running, so its pictures still have to be loaded.
+            mc.reloadResourcePacks().thenRunAsync(() -> go(mc, "hoenn"), mc);
+        } else {
+            go(mc, leaving ? "hoenn leave" : "hoenn");
+        }
+    }
+
+    private static void go(Minecraft mc, String command) {
+        if (mc.player != null) mc.player.connection.sendCommand(command);
     }
 }

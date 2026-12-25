@@ -2,6 +2,7 @@ package hoenncraft;
 
 import com.mojang.logging.LogUtils;
 import com.mojang.serialization.MapCodec;
+import hoenncraft.core.Art;
 import hoenncraft.core.World;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -14,9 +15,12 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
@@ -38,12 +42,18 @@ public final class HoennCraft {
     private static final DeferredRegister<MapCodec<? extends ChunkGenerator>> GENERATORS =
         DeferredRegister.create(Registries.CHUNK_GENERATOR, ID);
 
+    private static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(ID);
+    private static final ResourceLocation STEP = ResourceLocation.fromNamespaceAndPath(ID, "hoenn_stairs");
+
     // Names of the notes kept on each player.
     private static final String HOME = "hoenncraft_home", LAST_WARP = "hoenncraft_last_warp", WAITING = "hoenncraft_waiting";
 
     public HoennCraft(IEventBus modBus) {
         GENERATORS.register("hoenn", () -> HoennGenerator.CODEC);
         GENERATORS.register(modBus);
+        for (Art.Family family : Art.Family.values())
+            for (int i = 0; i < family.blocks; i++) BLOCKS.register(family.id(i), () -> new TileBlock(family));
+        BLOCKS.register(modBus);
         NeoForge.EVENT_BUS.addListener(HoennCraft::commands);
         NeoForge.EVENT_BUS.addListener(HoennCraft::tick);
         NeoForge.EVENT_BUS.addListener(HoennCraft::login);
@@ -110,7 +120,15 @@ public final class HoennCraft {
 
     /** Doors, ladders and exit mats. */
     private static void tick(PlayerTickEvent.Post event) {
-        if (!(event.getEntity() instanceof ServerPlayer player) || player.level().dimension() != HOENN) return;
+        if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        boolean here = player.level().dimension() == HOENN;
+        // Stairs in the game are one tile long, so let people walk up a whole block there.
+        AttributeInstance step = player.getAttribute(Attributes.STEP_HEIGHT);
+        if (step != null && here != step.hasModifier(STEP)) {
+            if (here) step.addTransientModifier(new AttributeModifier(STEP, 0.5, AttributeModifier.Operation.ADD_VALUE));
+            else step.removeModifier(STEP);
+        }
+        if (!here) return;
         World world = GameFile.world();
         if (world == null || player.isSpectator()) return;
         CompoundTag data = player.getPersistentData();
@@ -120,6 +138,9 @@ public final class HoennCraft {
             return;
         }
         int x = player.getBlockX(), z = player.getBlockZ();
+        // Pushing against a door: the game's doors open when you walk north into them.
+        boolean north = Math.abs(Mth.wrapDegrees(player.getYRot() - 180)) < 60;
+        if (north && player.getZ() - z < 0.32 && world.isTouchDoor(x, z - 1)) z--;
         if (!world.isWarp(x, z) || player.getY() > World.GROUND + 30) {
             data.remove(WAITING);
             return;
@@ -137,7 +158,6 @@ public final class HoennCraft {
     /** Right-clicking a sign (or anything else with text) reads it out in chat. */
     private static void read(PlayerInteractEvent.RightClickBlock event) {
         if (event.getLevel().dimension() != HOENN) return;
-        if (event.getLevel().getBlockState(event.getPos()).is(Blocks.OAK_SIGN)) event.setCanceled(true); // no editing screen
         if (event.getLevel().isClientSide() || event.getHand() != InteractionHand.MAIN_HAND) return;
         World world = GameFile.world();
         String text = world == null ? null : world.text(event.getPos().getX(), event.getPos().getZ());

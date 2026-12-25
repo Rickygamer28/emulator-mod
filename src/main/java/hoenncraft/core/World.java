@@ -22,6 +22,7 @@ public final class World {
     private final Map<Long, List<GameMap>> byChunk = new HashMap<>();
     private final List<GameMap> outdoors = new ArrayList<>();
     private final GameMap home;
+    public final Art art = new Art();
 
     public World(Rom rom) throws IOException {
         Tiles tiles = new Tiles(rom);
@@ -63,6 +64,18 @@ public final class World {
             for (int cx = m.worldX >> 4; cx <= m.worldX + m.width - 1 >> 4; cx++)
                 for (int cz = m.worldZ >> 4; cz <= m.worldZ + m.depth - 1 >> 4; cz++)
                     byChunk.computeIfAbsent(key(cx, cz), k -> new ArrayList<>()).add(m);
+        numberPictures();
+    }
+
+    /** Visits everything once, always in the same order, so each picture always gets the same block. */
+    private void numberPictures() {
+        List<GameMap> order = new ArrayList<>(outdoors);
+        for (GameMap m : maps) if (!m.outdoors) order.add(m);
+        for (GameMap m : order) {
+            for (int z = 0; z < m.depth; z++) for (int x = 0; x < m.width; x++) column(m.worldX + x, m.worldZ + z);
+            if (m.outdoors) for (int i = 0; i < 4; i++) build(new String[HEIGHT], m, m.worldX, m.worldZ, m.borderKind[i], m.borderId[i], 0, 1);
+        }
+        art.close();
     }
 
     /** Follows the game's own map edges, so neighbouring routes line up exactly. */
@@ -107,14 +120,13 @@ public final class World {
         GameMap m = at(x, z);
         if (m != null) {
             int lx = x - m.worldX, lz = z - m.worldZ, i = m.index(lx, lz);
-            if (m.house[i] != null) buildHouse(c, m, lx, lz, i);
-            else build(c, m, x, z, m.kind[i], m.colour[i], m.height[i], m.rise[i]);
-            if (m.house[i] == null && m.isWarpCell(lx, lz)) decorateWarp(c, m, lx, lz, i);
+            if (m.house[i] != null) house(c, m, lx, lz, i);
+            else if (isTouchDoor(x, z)) opening(c, m, x, z, i);
+            else build(c, m, x, z, m.kind[i], m.id[i], m.height[i], m.rise[i]);
         } else if (x < INTERIORS_X - 5000) {
             GameMap n = nearest(x, z);
-            int i = (Math.floorMod(z - n.worldZ, 2)) * 2 + Math.floorMod(x - n.worldX, 2);
-            GameMap.Kind k = n.borderKind[i];
-            build(c, n, x, z, k, n.borderColour[i], 0, 3);
+            int i = border(n, x, z);
+            build(c, n, x, z, n.borderKind[i], n.borderId[i], 0, 1);
         } else if (besideMap(x, z)) {
             // Invisible walls, so nobody walks off the edge of a room.
             for (int y = FLOOR; y < GROUND + 24; y++) c[y] = "barrier";
@@ -122,70 +134,138 @@ public final class World {
         return c;
     }
 
+    private static int border(GameMap n, int x, int z) { return Math.floorMod(z - n.worldZ, 2) * 2 + Math.floorMod(x - n.worldX, 2); }
+
     private boolean besideMap(int x, int z) {
         for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) if (at(x + dx, z + dz) != null) return true;
         return false;
     }
 
-    private static int noise(int x, int z) {
-        int h = x * 374761393 + z * 668265263;
-        h = (h ^ h >>> 13) * 1274126177;
-        return (h ^ h >>> 16) & 0x7FFFFFFF;
+    private static boolean seeThrough(int[] px) {
+        for (int c : px) if (c >>> 24 == 0) return true;
+        return false;
+    }
+    private static int solidPixels(int[] px) {
+        int n = 0;
+        for (int c : px) if (c >>> 24 != 0) n++;
+        return n;
+    }
+
+    private String ground(GameMap m, int id) {
+        String b = art.block(Art.Family.GROUND, m.picture(id));
+        return b == null ? m.inside() ? "smooth_stone" : "grass_block" : b;
+    }
+
+    /** A cube wearing this tile, or null if there is nothing on the tile but ground. */
+    private String cube(GameMap m, int id) {
+        int[] px = m.cutout(id);
+        if (solidPixels(px) < 8) return null;
+        String b = seeThrough(px) ? art.block(Art.Family.OBJECT, px) : ground(m, id);
+        return b == null ? "stone" : b;
+    }
+
+    private static void foundation(String[] c, int top) {
+        c[FLOOR] = "bedrock";
+        for (int y = FLOOR + 1; y < top; y++) c[y] = "dirt";
+    }
+
+    private void build(String[] c, GameMap m, int x, int z, GameMap.Kind kind, int id, int half, int rise) {
+        if (kind == GameMap.Kind.VOID) {
+            if (!m.outdoors) for (int y = FLOOR; y < GROUND + 24; y++) c[y] = "barrier";
+            return;
+        }
+        int top = GROUND + half / 2;
+        foundation(c, top);
+        switch (kind) {
+            case WATER -> {
+                c[GROUND - 3] = "sandstone";
+                c[GROUND - 2] = c[GROUND - 1] = "water";
+                c[GROUND] = art.block(Art.Family.FLAT, m.picture(id));
+            }
+            case GRASS, LONG_GRASS -> {
+                int[] blades = m.blades(id);
+                int n = solidPixels(blades);
+                if (n < 8 || n > 230) { c[top] = ground(m, id); return; }
+                c[top] = ground(m, m.plain());
+                c[top + 1] = art.block(Art.Family.GRASS, blades);
+            }
+            case LEDGE -> { c[top] = "dirt"; c[top + 1] = ground(m, id); }
+            case TREE -> {
+                c[top] = ground(m, m.plain());
+                c[top + 1] = cube(m, id);
+                // Trees are drawn leaning back: the tile behind is really the upper half.
+                c[top + 2] = kindAt(x, z - 1) == GameMap.Kind.TREE ? cubeAt(x, z - 1) : c[top + 1];
+                if (c[top + 1] == null) c[top + 1] = "barrier";
+                if (c[top + 2] == null) c[top + 2] = "barrier";
+            }
+            case ROCK, SOLID, SIGN -> {
+                if (rise == 0) {
+                    c[top] = ground(m, id);
+                    c[top + 1] = c[top + 2] = "barrier";
+                    return;
+                }
+                int[] px = m.cutout(id);
+                int n = solidPixels(px);
+                boolean small = n < 200 && kind != GameMap.Kind.ROCK || kind == GameMap.Kind.SIGN && seeThrough(px);
+                c[top] = ground(m, n == 256 ? id : m.plain());
+                if (n < 8) { c[top] = ground(m, id); c[top + 1] = "barrier"; }
+                else if (small) c[top + 1] = art.block(Art.Family.STANDING, px);
+                else c[top + 1] = cube(m, id);
+                if (rise == 2 && kindAt(x, z - 1) != GameMap.Kind.VOID && at(x, z - 1) == m) c[top + 2] = cubeAt(x, z - 1);
+                else if (rise == 2) c[top + 2] = c[top + 1];
+                if (c[top + 1] == null) c[top + 1] = "barrier";
+                if (c[top + 2] == null) c[top + 2] = "barrier";
+            }
+            default -> c[top] = ground(m, id);
+        }
     }
 
     private GameMap.Kind kindAt(int x, int z) {
         GameMap m = at(x, z);
         if (m != null) return m.kind[m.index(x - m.worldX, z - m.worldZ)];
         GameMap n = nearest(x, z);
-        return n.borderKind[Math.floorMod(z - n.worldZ, 2) * 2 + Math.floorMod(x - n.worldX, 2)];
+        return n.borderKind[border(n, x, z)];
+    }
+    private String cubeAt(int x, int z) {
+        GameMap m = at(x, z);
+        if (m != null) return cube(m, m.id[m.index(x - m.worldX, z - m.worldZ)]);
+        GameMap n = nearest(x, z);
+        return cube(n, n.borderId[border(n, x, z)]);
     }
 
-    /** Four cells share one trunk, and every tree has its own height. */
-    private void tree(String[] c, GameMap m, int x, int z, int top) {
-        if (m.inside()) { c[top + 1] = "oak_leaves"; return; }
-        int seed = noise(x >> 1, z >> 1), tall = 4 + seed % 3;
-        String leaves = seed / 3 % 7 == 0 ? "spruce_leaves" : seed / 3 % 7 == 1 ? "birch_leaves" : "oak_leaves";
-        boolean trunk = (x & 1) == 0 && (z & 1) == 0 || kindAt(x & ~1, z & ~1) != GameMap.Kind.TREE;
-        if (trunk) {
-            for (int y = 1; y < tall; y++) c[top + y] = leaves.replace("leaves", "log");
-            c[top + tall] = c[top + tall + 1] = leaves;
-            return;
-        }
-        for (int y = tall - 1; y <= tall - noise(x, z) % 2; y++) c[top + y] = leaves;
-        c[top + tall - 1] = leaves;
-        // The edge of a wood still has to stop you, just as it does in the game.
-        for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) {
-            GameMap.Kind k = kindAt(x + dx, z + dz);
-            if (k == GameMap.Kind.TREE) continue;
-            c[top + 1] = noise(z, x) % 4 == 0 ? "flowering_azalea_leaves" : leaves;
-            for (int y = 2; y < tall - 1; y++) c[top + y] = "barrier";
-            return;
-        }
-    }
-
-    private void buildHouse(String[] c, GameMap m, int x, int z, int i) {
+    /**
+     * Stands the picture of a building up: the bottom rows become the front wall, the rest becomes the roof, and the
+     * roof is mirrored to cover the back.
+     */
+    private void house(String[] c, GameMap m, int x, int z, int i) {
         House h = m.house[i];
-        int top = GROUND + h.floor() / 2, tall = h.width() >= 8 ? 4 : 3;
-        int south = m.run(x, z, 0, 1), north = m.run(x, z, 0, -1), east = m.run(x, z, 1, 0), west = m.run(x, z, -1, 0);
-        c[FLOOR] = "bedrock";
-        for (int y = FLOOR + 1; y < top; y++) c[y] = "dirt";
-        c[top] = "stone_bricks";
-        boolean front = south == 0, side = east == 0 || west == 0, edge = front || north == 0 || side;
-        boolean corner = side && (front || north == 0);
-        for (int y = 1; y <= tall; y++) c[top + y] = corner ? "stripped_spruce_log" : edge ? h.wall() : "ochre_froglight";
-        boolean window = !corner && (front ? (x - h.doorX() & 1) == 1 : side && (south & 1) == 1);
-        if (window) c[top + 2] = "glass";
-
-        int step = Math.min(3, Math.min(south, north));
-        boolean ridge = Math.abs(south - north) <= 1 || Math.min(south, north) >= 3;
-        for (int y = 0; y < step; y++) c[top + tall + 1 + y] = side ? h.wall() : h.roof();
-        c[top + tall + 1 + step] = h.roofStairs() == null || ridge ? h.roof() : h.roofStairs() + (south < north ? "[facing=north]" : "[facing=south]");
-
-        if (m.isWarpCell(x, z)) {
-            c[top] = "polished_andesite";
-            c[top + 1] = "spruce_door[facing=north,half=lower]";
-            c[top + 2] = "spruce_door[facing=north,half=upper]";
+        int top = GROUND + h.floor() / 2;
+        int south = m.run(x, z, 0, 1), rows = south + m.run(x, z, 0, -1) + 1, front = z + south;
+        int wall = Math.min(h.wallRows(), rows), roof = rows - wall;
+        foundation(c, top);
+        c[top] = ground(m, m.plain());
+        for (int y = 0; y < wall; y++) c[top + 1 + y] = cube(m, m.id[m.index(x, front - y)]);
+        if (roof > 0) {
+            int row = south < roof ? south : Math.max(0, 2 * roof - 1 - south);
+            c[top + 1 + wall] = cube(m, m.id[m.index(x, front - wall - row)]);
         }
+        for (int y = 1; y <= 2; y++) if (c[top + y] == null) c[top + y] = "barrier";
+    }
+
+    /** A cave mouth or gate: solid, and walking into it takes you through. */
+    private void opening(String[] c, GameMap m, int x, int z, int i) {
+        int top = GROUND + m.height[i] / 2;
+        foundation(c, top);
+        c[top] = ground(m, m.plain());
+        c[top + 1] = ground(m, m.id[i]);
+        c[top + 2] = at(x, z - 1) == m ? cubeAt(x, z - 1) : "barrier";
+        if (c[top + 2] == null) c[top + 2] = "barrier";
+    }
+
+    /** Doors outside are solid: you go in by walking up against them, as in the game. */
+    public boolean isTouchDoor(int x, int z) {
+        GameMap m = at(x, z);
+        return m != null && !m.inside() && m.isDoor(x - m.worldX, z - m.worldZ) && m.walkable(x - m.worldX, z - m.worldZ + 1);
     }
 
     /** What the sign, bookshelf or machine at x/z says, or null. */
@@ -206,79 +286,9 @@ public final class World {
         return best;
     }
 
-    private void build(String[] c, GameMap m, int x, int z, GameMap.Kind kind, int colour, int half, int rise) {
-        if (kind == GameMap.Kind.VOID) {
-            if (!m.outdoors) for (int y = FLOOR; y < GROUND + 24; y++) c[y] = "barrier";
-            return;
-        }
-        c[FLOOR] = "bedrock";
-        int top = GROUND + half / 2;
-        boolean slab = (half & 1) == 1;
-        if (kind == GameMap.Kind.WATER || kind == GameMap.Kind.SHALLOW) {
-            int bed = kind == GameMap.Kind.WATER ? GROUND - 3 : GROUND - 2;
-            for (int y = FLOOR + 1; y < bed; y++) c[y] = "stone";
-            c[bed] = "sandstone";
-            for (int y = bed + 1; y < GROUND; y++) c[y] = "water";
-            return;
-        }
-        if (kind == GameMap.Kind.BRIDGE) {
-            for (int y = FLOOR + 1; y < GROUND - 3; y++) c[y] = "stone";
-            c[GROUND - 3] = "sandstone";
-            c[GROUND - 2] = c[GROUND - 1] = "water";
-            c[top] = "spruce_planks";
-            return;
-        }
-        boolean built = m.inside();
-        String fill = built || m.cave() ? "stone" : "dirt";
-        for (int y = FLOOR + 1; y < top; y++) c[y] = fill;
-        String surface = switch (kind) {
-            case SAND -> "sand";
-            case ICE -> "packed_ice";
-            case TREE, GRASS, LONG_GRASS, LEDGE, SIGN -> built ? Colours.built(colour) : "grass_block";
-            case ROCK -> Colours.rock(colour, noise(x, z));
-            default -> built || kind == GameMap.Kind.SOLID ? Colours.built(colour) : Colours.ground(colour);
-        };
-        c[top] = surface;
-        if (surface.equals("sand") || surface.equals("red_sand") || surface.equals("gravel")) c[top - 1] = "sandstone";
-        if (slab) c[top + 1] = built ? "smooth_stone_slab" : "stone_slab";
-        switch (kind) {
-            case GRASS -> c[top + 1] = "short_grass";
-            case LONG_GRASS -> c[top + 1] = "fern";
-            case LEDGE -> { c[top] = "dirt"; c[top + 1] = "grass_block"; }
-            case TREE -> tree(c, m, x, z, top);
-            case SIGN -> c[top + 1] = "oak_sign";
-            case ROCK -> { for (int y = 1; y <= rise; y++) c[top + y] = Colours.rock(colour, noise(x + y * 31, z)); }
-            case SOLID -> { for (int y = 1; y <= rise; y++) c[top + y] = surface; }
-            default -> { }
-        }
-    }
-
-    private void decorateWarp(String[] c, GameMap m, int lx, int lz, int i) {
-        int top = GROUND + m.height[i] / 2;
-        if (!m.isDoor(lx, lz)) {
-            if (c[top + 1] == null) c[top + 1] = "red_carpet";
-            return;
-        }
-        // Leave a two-high opening and carry the wall on above it.
-        c[top] = "polished_andesite";
-        c[top + 1] = c[top + 2] = null;
-        int above = m.index(lx, lz - 1);
-        if (above < 0 || m.rise[above] == 0) return;
-        String wall = m.kind[above] == GameMap.Kind.ROCK ? Colours.rock(m.colour[above], noise(lx, lz)) : Colours.built(m.colour[above]);
-        int wallTop = GROUND + m.height[above] / 2 + m.rise[above];
-        for (int y = top + 3; y <= Math.max(wallTop, top + 3); y++) c[y] = wall;
-    }
-
-    /** The names of all blocks that can appear, so they can be checked against the real game. */
+    /** The ordinary Minecraft blocks that can appear, so they can be checked against the real game. */
     public static List<String> blockNames() {
-        List<String> names = Colours.all();
-        names.addAll(List.of("barrier", "bedrock", "stone", "dirt", "sandstone", "water", "spruce_planks", "sand", "packed_ice", "grass_block",
-            "smooth_stone_slab", "stone_slab", "short_grass", "fern", "oak_log", "oak_leaves", "polished_andesite", "red_carpet",
-            "spruce_leaves", "birch_leaves", "flowering_azalea_leaves", "spruce_log", "birch_log", "oak_sign", "glass", "ochre_froglight",
-            "stripped_spruce_log", "stone_bricks", "cobblestone", "cobbled_deepslate", "tuff",
-            "spruce_door[facing=north,half=lower]", "spruce_door[facing=north,half=upper]"));
-        names.addAll(House.names());
-        return names;
+        return List.of("barrier", "bedrock", "dirt", "sandstone", "water", "smooth_stone", "grass_block", "stone");
     }
 
     // ---- moving around ----
@@ -294,7 +304,7 @@ public final class World {
     }
 
     private Spot stand(GameMap m, int x, int z) {
-        return new Spot(m.worldX + x + 0.5, GROUND + 1 + m.height[m.index(x, z)] / 2.0, m.worldZ + z + 0.5);
+        return new Spot(m.worldX + x + 0.5, GROUND + 1 + m.height[m.index(x, z)] / 2, m.worldZ + z + 0.5);
     }
 
     private Spot centre(GameMap m) {

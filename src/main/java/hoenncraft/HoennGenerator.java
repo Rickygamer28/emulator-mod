@@ -53,7 +53,7 @@ public final class HoennGenerator extends ChunkGenerator {
         return STATES.computeIfAbsent(name, n -> {
             int bracket = n.indexOf('[');
             String id = bracket < 0 ? n : n.substring(0, bracket);
-            BlockState s = BuiltInRegistries.BLOCK.get(ResourceLocation.withDefaultNamespace(id)).defaultBlockState();
+            BlockState s = BuiltInRegistries.BLOCK.get(ResourceLocation.parse(id)).defaultBlockState();
             if (bracket >= 0) for (String part : n.substring(bracket + 1, n.length() - 1).split(",")) {
                 String[] pair = part.split("=");
                 s = with(s, s.getBlock().getStateDefinition().getProperty(pair[0]), pair[1]);

@@ -2,6 +2,7 @@ package hoenncraft.core;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 
 /** Works out the behaviour and average colour of each 16x16 map tile ("metatile"). */
 final class Tiles {
@@ -32,22 +33,41 @@ final class Tiles {
         return (int) (sum[0] / 256) << 16 | (int) (sum[1] / 256) << 8 | (int) (sum[2] / 256);
     }
 
-    /** All 256 pixels of a metatile as RGB. */
-    int[] pixels(int primary, int secondary, int id) {
+    /** All 256 pixels of a metatile, in reading order, as RGB. */
+    int[] pixels(int primary, int secondary, int id) { return pixels(primary, secondary, id, Set.of()); }
+
+    /** The same as ARGB, leaving out whatever shows plain ground behind the object. */
+    int[] pixels(int primary, int secondary, int id, Set<Integer> ground) {
         int[] out = new int[256];
-        int set = id < SPLIT ? primary : secondary;
-        int metatiles = set < 0 ? -1 : rom.ptr(set + 0x0C);
-        if (metatiles < 0) return out;
-        metatiles += (id % SPLIT) * 16;
+        int at = metatile(primary, secondary, id);
         for (int quarter = 0; quarter < 4; quarter++) {
+            int bottom = at < 0 ? 0 : rom.u16(at + quarter * 2), top = at < 0 ? 0 : rom.u16(at + (quarter + 4) * 2);
+            boolean plain = ground.contains(bottom & 0xF3FF);
             for (int px = 0; px < 64; px++) {
-                int c = pixel(primary, secondary, rom.u16(metatiles + (quarter + 4) * 2), px);
-                if (c < 0) c = pixel(primary, secondary, rom.u16(metatiles + quarter * 2), px);
+                int c = pixel(primary, secondary, top, px);
+                int alpha = 0xFF000000;
+                if (c < 0) {
+                    c = pixel(primary, secondary, bottom, px);
+                    if (plain) alpha = 0;
+                }
                 if (c < 0) c = 0;
-                out[quarter * 64 + px] = (c & 31) * 255 / 31 << 16 | (c >> 5 & 31) * 255 / 31 << 8 | (c >> 10 & 31) * 255 / 31;
+                int rgb = (c & 31) * 255 / 31 << 16 | (c >> 5 & 31) * 255 / 31 << 8 | (c >> 10 & 31) * 255 / 31;
+                out[((quarter >> 1) * 8 + (px >> 3)) * 16 + (quarter & 1) * 8 + (px & 7)] = alpha == 0 ? 0 : alpha | rgb;
             }
         }
         return out;
+    }
+
+    /** Notes which graphics a piece of open ground is made of. */
+    void collectGround(int primary, int secondary, int id, Set<Integer> into) {
+        int at = metatile(primary, secondary, id);
+        for (int quarter = 0; at >= 0 && quarter < 4; quarter++) into.add(rom.u16(at + quarter * 2) & 0xF3FF);
+    }
+
+    private int metatile(int primary, int secondary, int id) {
+        int set = id < SPLIT ? primary : secondary;
+        int metatiles = set < 0 ? -1 : rom.ptr(set + 0x0C);
+        return metatiles < 0 ? -1 : metatiles + (id % SPLIT) * 16;
     }
 
     /** The 15-bit colour of one pixel, or -1 if it is transparent. */

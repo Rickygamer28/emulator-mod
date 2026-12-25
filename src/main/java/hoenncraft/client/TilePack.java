@@ -94,8 +94,9 @@ final class TilePack implements PackResources {
             case OBJECT -> "{\"parent\":\"minecraft:block/cube_all\",\"render_type\":\"minecraft:cutout\",\"textures\":{\"all\":\"" + texture + "\"}}";
             case FLAT -> "{\"parent\":\"hoenncraft:block/flat\",\"textures\":{\"all\":\"" + texture + "\"}}";
             // The same trick that gives held items their thickness turns a flat picture into a pixel model.
-            case STANDING, GRASS -> "{\"parent\":\"minecraft:item/generated\",\"render_type\":\"minecraft:cutout\",\"textures\":{\"layer0\":\""
+            case STANDING -> "{\"parent\":\"minecraft:item/generated\",\"render_type\":\"minecraft:cutout\",\"textures\":{\"layer0\":\""
                 + texture + "\",\"particle\":\"" + texture + "\"}}";
+            case GRASS -> "{\"parent\":\"minecraft:block/cross\",\"render_type\":\"minecraft:cutout\",\"textures\":{\"cross\":\"" + texture + "\"}}";
         };
     }
 

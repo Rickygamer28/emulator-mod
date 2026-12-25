@@ -164,6 +164,28 @@ public final class World {
         return b == null ? "stone" : b;
     }
 
+    /** Buildings are drawn a few pixels narrower than their tiles; widen them so the side walls have no gaps. */
+    private String wall(GameMap m, int id) {
+        int[] px = m.cutout(id);
+        if (!seeThrough(px) || solidPixels(px) <= 128) return cube(m, id);
+        int[] full = px.clone();
+        for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) {
+            if (px[y * 16 + x] != 0) continue;
+            for (int d = 1; d < 32 && full[y * 16 + x] == 0; d++) {
+                // Look along the row first; a completely empty row borrows from the rows around it.
+                if (d < 16 && x - d >= 0) full[y * 16 + x] = px[y * 16 + x - d];
+                if (d < 16 && full[y * 16 + x] == 0 && x + d < 16) full[y * 16 + x] = px[y * 16 + x + d];
+                if (d < 16 || full[y * 16 + x] != 0) continue;
+                for (int r = 1; r < 16 && full[y * 16 + x] == 0; r++) for (int i = 0; i < 16; i++) {
+                    if (y + r < 16 && px[(y + r) * 16 + i] != 0) full[y * 16 + x] = px[(y + r) * 16 + i];
+                    else if (y - r >= 0 && px[(y - r) * 16 + i] != 0) full[y * 16 + x] = px[(y - r) * 16 + i];
+                }
+            }
+        }
+        String b = art.block(Art.Family.GROUND, full);
+        return b == null ? cube(m, id) : b;
+    }
+
     private static void foundation(String[] c, int top) {
         c[FLOOR] = "bedrock";
         for (int y = FLOOR + 1; y < top; y++) c[y] = "dirt";
@@ -244,10 +266,10 @@ public final class World {
         int wall = Math.min(h.wallRows(), rows), roof = rows - wall;
         foundation(c, top);
         c[top] = ground(m, m.plain());
-        for (int y = 0; y < wall; y++) c[top + 1 + y] = cube(m, m.id[m.index(x, front - y)]);
+        for (int y = 0; y < wall; y++) c[top + 1 + y] = wall(m, m.id[m.index(x, front - y)]);
         if (roof > 0) {
             int row = south < roof ? south : Math.max(0, 2 * roof - 1 - south);
-            c[top + 1 + wall] = cube(m, m.id[m.index(x, front - wall - row)]);
+            c[top + 1 + wall] = wall(m, m.id[m.index(x, front - wall - row)]);
         }
         for (int y = 1; y <= 2; y++) if (c[top + y] == null) c[top + y] = "barrier";
     }

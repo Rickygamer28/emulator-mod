@@ -22,7 +22,7 @@ import net.neoforged.neoforge.common.NeoForge;
 public final class ScreenshotRun {
     private static final String[][] SHOTS = {
         {"above", "tp @s 8 78 22 180 42"}, {"street", "tp @s 9.5 66 11.5 160 8"}, {"front", "tp @s 5.5 65 9.5 180 5"},
-        {"topdown", "tp @s 11 88 8 180 90"}, {"side", "tp @s 15 69 9 110 20"}, {"door", "tp @s 5.5 65 6.29 180 10"} };
+        {"topdown", "tp @s 11 88 8 180 90"}, {"side", "tp @s 13 67 9 115 12"}, {"door", "tp @s 5.5 65 6.29 180 10"} };
     private static int ticks = -1, shot;
 
     public ScreenshotRun(IEventBus bus) { NeoForge.EVENT_BUS.addListener(ScreenshotRun::tick); }

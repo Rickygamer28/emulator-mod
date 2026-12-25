@@ -14,32 +14,47 @@ final class Pixels {
         return n;
     }
 
-    static int[] mirror(int[] px) {
-        int[] out = new int[256];
-        for (int i = 0; i < 256; i++) out[i] = px[i & ~15 | 15 - (i & 15)];
-        return out;
-    }
     static int[] upsideDown(int[] px) {
         int[] out = new int[256];
         for (int i = 0; i < 256; i++) out[i] = px[(15 - (i >> 4)) * 16 + (i & 15)];
         return out;
     }
 
-    /** A plain stretch of the same wall: every line keeps its most common colour, so windows and doors disappear. */
+    /**
+     * A plain stretch of the same wall, taken from its outer ends where there are no windows or doors. The first pixel
+     * is skipped because that is the outline.
+     */
     static int[] plain(List<int[]> row) {
+        int wide = row.size() * 16;
         int[] out = new int[256];
-        int last = 0;
         for (int y = 0; y < 16; y++) {
             Map<Integer, Integer> count = new HashMap<>();
-            for (int[] px : row) for (int x = 0; x < 16; x++) if (px[y * 16 + x] != 0) count.merge(px[y * 16 + x], 1, Integer::sum);
+            for (int side = 0; side < 2; side++) for (int i = 0, seen = 0; i < wide && seen < 6; i++) {
+                int x = side == 0 ? i : wide - 1 - i, c = row.get(x >> 4)[y * 16 + (x & 15)];
+                if (c != 0 && seen++ > 0) count.merge(c, 1, Integer::sum);
+            }
             int best = count.entrySet().stream().max(Map.Entry.<Integer, Integer>comparingByValue()
-                .thenComparing(Map.Entry.comparingByKey())).map(Map.Entry::getKey).orElse(last);
+                .thenComparing(Map.Entry.comparingByKey())).map(Map.Entry::getKey).orElse(0);
             Arrays.fill(out, y * 16, y * 16 + 16, best);
-            last = best;
         }
-        for (int y = 15, next = 0; y >= 0; y--) { // lines above the first drawn one
-            if (out[y * 16] == 0) Arrays.fill(out, y * 16, y * 16 + 16, next);
-            next = out[y * 16];
+        return fill(out);
+    }
+
+    /** Gives every see-through pixel the colour of the nearest drawn one. */
+    static int[] fill(int[] px) {
+        if (!seeThrough(px)) return px;
+        int[] out = px.clone(), queue = new int[256];
+        int n = 0;
+        for (int i = 0; i < 256; i++) if (out[i] != 0) queue[n++] = i;
+        if (n == 0) { Arrays.fill(out, 0xFF000000); return out; }
+        for (int q = 0; q < n; q++) {
+            int i = queue[q], x = i & 15, y = i >> 4;
+            for (int k = 0; k < 4; k++) {
+                int nx = x + (k == 0 ? 1 : k == 1 ? -1 : 0), ny = y + (k == 2 ? 1 : k == 3 ? -1 : 0), j = ny * 16 + nx;
+                if (nx < 0 || ny < 0 || nx > 15 || ny > 15 || out[j] != 0) continue;
+                out[j] = out[i];
+                queue[n++] = j;
+            }
         }
         return out;
     }
@@ -50,38 +65,11 @@ final class Pixels {
         for (int i = 0; i < 256; i++) if (out[i] == 0) out[i] = behind[i];
         return out;
     }
-    static int[] flat(int colour) {
-        int[] out = new int[256];
-        Arrays.fill(out, 0xFF000000 | colour);
-        return out;
-    }
-
-    /** Leaves only: the green pixels sorted from dark to light. */
-    private static int[] leaves(int[] px) {
-        return Arrays.stream(px).filter(c -> c != 0 && (c >> 8 & 255) > (c >> 16 & 255) && (c >> 8 & 255) > (c & 255)).boxed()
-            .sorted((a, b) -> light(a) != light(b) ? light(a) - light(b) : Integer.compare(a, b)).mapToInt(Integer::intValue).toArray();
-    }
-    private static int light(int c) { return (c >> 16 & 255) * 3 + (c >> 8 & 255) * 6 + (c & 255); }
-
-    /** The shade between trees. */
-    static int[] shade(int[] px) {
-        int[] g = leaves(px);
-        int c = g.length == 0 ? 0x183020 : g[g.length / 12];
-        return flat((c >> 16 & 255) * 3 / 4 << 16 | (c >> 8 & 255) * 3 / 4 << 8 | (c & 255) * 3 / 4);
-    }
-
-    /** A tree from above: a clumpy mix of its own leaf colours that tiles without seams. */
-    static int[] canopy(int[] px) {
-        int[] g = leaves(px);
-        if (g.length < 8) return flat(0x306838);
-        int[] out = new int[256];
-        for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) {
-            // Rounded tufts, offset row by row like roof tiles, with a little speckle.
-            int row = y / 4, dx = Math.floorMod(x + (row & 1) * 4, 8) - 4, dy = y % 4;
-            int level = 55 + (dy == 0 ? 25 : dy == 3 ? -30 : 0) - Math.abs(dx) * 5 + Math.floorMod(x * 7 + y * 13 + x * y, 5) * 4;
-            out[y * 16 + x] = g[Math.max(0, Math.min(99, level)) * (g.length - 1) / 99];
-        }
-        return out;
+    /** The leaves of a tree tile, grown over any trunk or shadow colours in it. */
+    static int[] leaves(int[] px) {
+        int[] out = px.clone();
+        for (int i = 0; i < 256; i++) if ((px[i] >> 8 & 255) <= (px[i] >> 16 & 255)) out[i] = 0;
+        return solid(out) < 16 ? fill(px) : fill(out);
     }
 
     /** How much of a tree tile is trunk. */

@@ -5,6 +5,7 @@ import com.google.gson.JsonParser;
 import hoenncraft.GameFile;
 import hoenncraft.HoennCraft;
 import hoenncraft.core.Art;
+import hoenncraft.core.Shape;
 import hoenncraft.core.World;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
@@ -67,6 +68,7 @@ final class TilePack implements PackResources {
             tuft.append("{\"from\":[").append(at).append(",0,0],\"to\":[").append(at).append(",8,16],\"shade\":false,\"faces\":{\"west\":").append(uv).append(",\"east\":").append(uv).append("}}").append(at == 4 ? "," : "]}");
         }
         out.put("models/block/tuft.json", utf8(tuft.toString()));
+        for (Shape shape : Shape.values()) if (shape != Shape.CUBE) out.put("models/block/" + shape.id() + ".json", utf8(shape.model()));
         Map<IntBuffer, String> textures = new HashMap<>();
         for (Art.Family family : Art.Family.values()) {
             List<Art.Skin> pictures = world == null ? List.of() : world.art.skins(family);
@@ -98,14 +100,15 @@ final class TilePack implements PackResources {
 
     private static String model(Art.Family family, Art.Skin skin, Function<int[], String> textures) {
         String texture = textures.apply(skin.south());
-        if (family == Art.Family.GROUND && !skin.same()) {
-            return "{\"parent\":\"minecraft:block/cube\",\"textures\":{\"particle\":\"" + texture + "\",\"south\":\"" + texture
+        if (!skin.same() || skin.shape() != Shape.CUBE) {
+            String parent = skin.shape() == Shape.CUBE ? "minecraft:block/cube" : "hoenncraft:block/" + skin.shape().id();
+            return "{\"parent\":\"" + parent + "\",\"textures\":{\"particle\":\"" + texture + "\",\"south\":\"" + texture
                 + "\",\"north\":\"" + textures.apply(skin.north()) + "\",\"west\":\"" + textures.apply(skin.west())
                 + "\",\"east\":\"" + textures.apply(skin.east()) + "\",\"up\":\"" + textures.apply(skin.top())
                 + "\",\"down\":\"" + textures.apply(skin.top()) + "\"}}";
         }
         return switch (family) {
-            case GROUND -> "{\"parent\":\"minecraft:block/cube_all\",\"textures\":{\"all\":\"" + texture + "\"}}";
+            case GROUND, MODEL -> "{\"parent\":\"minecraft:block/cube_all\",\"textures\":{\"all\":\"" + texture + "\"}}";
             case OBJECT -> "{\"parent\":\"minecraft:block/cube_all\",\"render_type\":\"minecraft:cutout\",\"textures\":{\"all\":\"" + texture + "\"}}";
             case FLAT -> "{\"parent\":\"hoenncraft:block/flat\",\"textures\":{\"all\":\"" + texture + "\"}}";
             // The same trick that gives held items their thickness turns a flat picture into a pixel model.

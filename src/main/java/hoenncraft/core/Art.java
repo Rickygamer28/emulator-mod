@@ -19,10 +19,11 @@ public final class Art {
 
     public enum Family {
         /** Solid cube. */ GROUND(32),
-        /** Cube with see-through parts. */ OBJECT(28),
+        /** Cube with see-through parts. */ OBJECT(12),
         /** Flat picture lying on top of water. */ FLAT(6),
         /** Upright pixel model that blocks the way. */ STANDING(10),
-        /** Upright pixel model you can walk through. */ GRASS(4);
+        /** Upright pixel model you can walk through. */ GRASS(4),
+        /** Trees and roofs. */ MODEL(24);
 
         public final int blocks;
         Family(int blocks) { this.blocks = blocks; }
@@ -30,16 +31,17 @@ public final class Art {
     }
 
     /** What each side of a block shows. */
-    public record Skin(int[] south, int[] north, int[] west, int[] east, int[] top) {
+    public record Skin(int[] south, int[] north, int[] west, int[] east, int[] top, Shape shape) {
+        Skin(int[] south, int[] north, int[] west, int[] east, int[] top) { this(south, north, west, east, top, Shape.CUBE); }
         static Skin all(int[] px) { return new Skin(px, px, px, px, px); }
         public boolean same() { return south == north && south == west && south == east && south == top; }
-        List<IntBuffer> key() {
-            return List.of(IntBuffer.wrap(south), IntBuffer.wrap(north), IntBuffer.wrap(west), IntBuffer.wrap(east), IntBuffer.wrap(top));
+        List<Object> key() {
+            return List.of(shape, IntBuffer.wrap(south), IntBuffer.wrap(north), IntBuffer.wrap(west), IntBuffer.wrap(east), IntBuffer.wrap(top));
         }
     }
 
     private final Map<Family, List<Skin>> skins = new HashMap<>();
-    private final Map<Family, Map<List<IntBuffer>, String>> names = new HashMap<>();
+    private final Map<Family, Map<List<Object>, String>> names = new HashMap<>();
     private boolean closed;
     private int refused;
 
@@ -54,8 +56,8 @@ public final class Art {
 
     /** The block with this skin, or null once the stock has run out. */
     String block(Family family, Skin skin) {
-        Map<List<IntBuffer>, String> known = names.get(family);
-        List<IntBuffer> key = skin.key();
+        Map<List<Object>, String> known = names.get(family);
+        List<Object> key = skin.key();
         String name = known.get(key);
         if (name != null || closed) return name;
         List<Skin> list = skins.get(family);

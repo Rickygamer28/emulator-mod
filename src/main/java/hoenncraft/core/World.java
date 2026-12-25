@@ -149,7 +149,7 @@ public final class World {
     }
 
     private String solid(Art.Skin skin) {
-        String b = art.block(Art.Family.GROUND, skin);
+        String b = art.block(skin.shape() == Shape.CUBE ? Art.Family.GROUND : Art.Family.MODEL, skin);
         return b == null ? "stone" : b;
     }
 
@@ -244,40 +244,38 @@ public final class World {
     }
 
     /**
-     * Trees are two tiles wide and two tall in the picture. Every cell of a wood gets a trunk block with leaves above
-     * it, and each side shows a left and a right half next to each other, so a tree looks whole from any direction.
+     * A tree is two tiles wide and two tall in the picture. It becomes one model standing on the same 2x2 cells, with
+     * the picture on all four sides. This works out which corner of its tree a cell is.
      */
     private void tree(String[] c, int x, int z, int top) {
-        Place here = place(x, z), up = place(x, z - 1), down = place(x, z + 1);
-        int own = Pixels.trunk(here.cutout());
-        boolean leafy = down.tree() && Pixels.trunk(down.cutout()) > own;
-        int low = leafy ? z + 1 : z, high = leafy ? z : up.tree() ? z - 1 : z;
-        c[top + 1] = treeBlock(x, z, low, false);
-        c[top + 2] = treeBlock(x, z, high, true);
+        Place here = place(x, z), up = place(x, z - 1), down = place(x, z + 1), right = place(x + 1, z), left = place(x - 1, z);
+        int own = Pixels.trunk(here.cutout()), lean = Pixels.lean(here.cutout());
+        int above = up.tree() ? Pixels.trunk(up.cutout()) : own, below = down.tree() ? Pixels.trunk(down.cutout()) : own;
+        // Where the picture gives no hint, pairs start at even positions on the map.
+        boolean front = own > above || own > below || own == above && own == below && (z - here.map().worldZ & 1) == 1;
+        boolean rightSide = lean < 0 || lean == 0 && (x - here.map().worldX & 1) == 1;
+        Place beside = rightSide ? left : right;
+        int partner = beside.tree() ? rightSide ? x - 1 : x + 1 : x;
+        int leftX = rightSide ? partner : x, rightX = rightSide ? x : partner;
+        int crown = front && up.tree() ? z - 1 : z, trunk = !front && down.tree() ? z + 1 : z;
+        c[top + 1] = treeCorner(false, rightSide, front, leftX, rightX, trunk, crown);
+        c[top + 2] = treeCorner(true, rightSide, front, leftX, rightX, crown, crown);
     }
 
-    private String treeBlock(int x, int z, int row, boolean crown) {
-        Place here = place(x, row);
-        int[] mine = here.cutout();
-        int lean = Pixels.lean(mine);
-        Place right = place(x + 1, row), left = place(x - 1, row);
-        int[] leftHalf = mine, rightHalf = mine;
-        if (lean > 0 && right.tree()) rightHalf = right.cutout();
-        else if (lean < 0 && left.tree()) leftHalf = left.cutout();
-        else if (lean == 0) {
-            // Dense woods have no gaps to go by, but there the pairs start at even positions on the map.
-            boolean even = (x - here.map().worldX & 1) == 0;
-            if (even && right.tree()) rightHalf = right.cutout();
-            if (!even && left.tree()) leftHalf = left.cutout();
-        }
-        int[] shade = Pixels.shade(mine);
-        int[] south = Pixels.over(mine, shade), west = Pixels.over((z & 1) == 0 ? leftHalf : rightHalf, shade);
-        return solid(new Art.Skin(south, Pixels.mirror(south), west, Pixels.mirror(west), crown ? Pixels.canopy(mine) : shade));
+    private String treeCorner(boolean high, boolean right, boolean front, int leftX, int rightX, int row, int crown) {
+        int[] l = place(leftX, row).cutout(), r = place(rightX, row).cutout();
+        l = high ? Pixels.leaves(l) : Pixels.fill(l);
+        r = high ? Pixels.leaves(r) : Pixels.fill(r);
+        // Walking around the tree, every side has the left half of the picture on your left.
+        int[] facing = front == right ? r : l, side = front == right ? l : r;
+        int[] top = Pixels.leaves(place(right ? rightX : leftX, crown).cutout());
+        if (front) top = Pixels.upsideDown(top);
+        return solid(new Art.Skin(facing, facing, side, side, top, Shape.tree(high, right, front)));
     }
 
     /**
-     * Stands the picture of a building up: the bottom rows become the front wall, the rest becomes the roof, and the
-     * roof is mirrored to cover the back. The sides and back get the same wall without windows.
+     * Stands the picture of a building up: the bottom rows become the front wall, the rest becomes a pitched roof, and
+     * the roof is mirrored to cover the back. The sides and back get the same wall without windows.
      */
     private void house(String[] c, GameMap m, int x, int z, int i) {
         House h = m.house[i];
@@ -287,20 +285,21 @@ public final class World {
         boolean inner = south > 0 && north > 0 && m.run(x, z, 1, 0) > 0 && m.run(x, z, -1, 0) > 0;
         foundation(c, top);
         c[top] = ground(m, m.plain());
-        for (int y = 0; y < wall; y++) c[top + 1 + y] = inner ? "smooth_stone" : houseBlock(m, x, front - y, south == 0, null);
+        for (int y = 0; y < wall; y++) {
+            int[] plain = m.plainRow(x, front - y);
+            int[] face = south == 0 ? Pixels.over(m.cutout(m.id[m.index(x, front - y)]), plain) : plain;
+            c[top + 1 + y] = inner ? "smooth_stone" : solid(new Art.Skin(face, plain, plain, plain, plain));
+        }
         if (roof > 0) {
-            boolean back = south >= roof;
-            int row = back ? Math.max(0, 2 * roof - 1 - south) : south, at = front - wall - row;
-            int[] tiles = Pixels.over(m.cutout(m.id[m.index(x, at)]), m.plainRow(x, at));
-            c[top + 1 + wall] = houseBlock(m, x, inner ? at : front - wall, south == 0, back ? Pixels.upsideDown(tiles) : tiles);
+            int row = south < roof ? south : Math.max(0, 2 * roof - 1 - south), at = front - wall - row;
+            int[] edge = m.plainRow(x, at), tiles = Pixels.over(m.cutout(m.id[m.index(x, at)]), edge);
+            if (south >= roof) tiles = Pixels.upsideDown(tiles);
+            int climb = Math.min(4, Math.min(south, north)), y = top + 1 + wall;
+            for (int k = 0; k < climb / 2; k++) c[y++] = solid(new Art.Skin(edge, edge, edge, edge, tiles));
+            if (climb < 4) c[y] = solid(new Art.Skin(tiles, tiles, edge, edge, tiles,
+                Shape.roof(south == north ? 2 : south < north ? 0 : 1, (climb & 1) == 1)));
         }
         for (int y = 1; y <= 2; y++) if (c[top + y] == null) c[top + y] = "barrier";
-    }
-
-    private String houseBlock(GameMap m, int x, int row, boolean front, int[] topPicture) {
-        int[] plain = m.plainRow(x, row);
-        int[] face = front ? Pixels.over(m.cutout(m.id[m.index(x, row)]), plain) : plain;
-        return solid(new Art.Skin(face, plain, plain, plain, topPicture == null ? plain : topPicture));
     }
 
     /** A cave mouth or gate: solid, and walking into it takes you through. */

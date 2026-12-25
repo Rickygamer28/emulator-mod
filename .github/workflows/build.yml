@@ -1,6 +1,7 @@
 name: Build mod
 on:
   push:
+    branches-ignore: [builds]
   workflow_dispatch:
 permissions:
   contents: read
@@ -8,6 +9,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -21,3 +24,28 @@ jobs:
           name: hoenncraft
           path: build/libs/*.jar
           if-no-files-found: error
+      - name: Save the jar to the builds branch
+        if: github.ref == 'refs/heads/main'
+        run: |
+          mkdir /tmp/out && cp build/libs/*.jar /tmp/out/
+          cd /tmp/out && git init -q -b builds
+          echo "Built from ${GITHUB_SHA}" > BUILT_FROM.txt
+          git add . && git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Build of ${GITHUB_SHA}"
+          git push -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}" builds
+        env:
+          TOKEN: ${{ github.token }}
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Load the mod in a real server with invented maps
+        run: |
+          mkdir -p run/pokemon
+          python3 tests/make_test_cartridge.py run/pokemon/test.gba
+          sh gradlew runGameTestServer -Pgametest --no-daemon --stacktrace 2>&1 | tee test.log
+          grep -q "HOENN TEST PASSED" test.log

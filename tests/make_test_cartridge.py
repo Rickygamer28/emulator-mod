@@ -52,9 +52,26 @@ def house(x, y):                     # 80 x 80
         if wx <= x < wx+16 and 56 <= y < 70: return 13 if x in (wx, wx+15) or y in (56, 69) else 12 if x == wx+7 or y == 62 else 7 if y < 62 else 8
     return 6 if y % 8 == 7 else 5
 def wall(x, y): return 11 if y > 27 else 6 if x % 8 == 0 else 5
-def table(x, y):                     # 32 x 32, drawn from above and in front
-    if y < 22: return 10 if x in (0, 31) or y in (0, 21) else 14
-    return 10 if x in (1, 2, 29, 30) else 9 if y < 25 and 2 < x < 29 else 0
+def table(x, y):                     # 32 x 32: a round table seen from above and in front
+    e = ((x-15.5)/15)**2+((y-10)/9.5)**2
+    if e <= 1: return 10 if e > .84 else 14
+    if y >= 10 and ((x-15.5)/15)**2+((y-14)/9.5)**2 <= 1: return 9 if y < 23 else 10
+    return 10 if x in (13, 18) and 20 < y < 30 or y == 30 and 11 < x < 20 else 9 if 13 < x < 18 and 20 < y < 30 else 0
+def bed(x, y):                       # 32 x 48
+    if x in (0, 31) or y in (0, 47): return 10
+    if y > 36: return 10 if y == 37 else 9
+    if y < 5: return 9
+    if y < 14: return 12 if 4 < x < 27 and y > 6 else 5
+    return 10 if y == 14 else 8 if (x+y) % 9 == 0 else 7
+def shelf(x, y):                     # 32 x 32: the upper part covers the wall
+    if y < 6: return 0
+    if x in (0, 31) or y in (6, 31): return 10
+    if y < 10: return 14
+    return 10 if y in (10, 20) else 9 if x < 3 or x > 28 else (3, 8, 14, 12, 4)[x//3 % 5] if (y-10) % 10 > 2 else 13
+def plant(x, y):                     # 16 x 32: you can walk behind the leaves
+    if y > 21: return 0 if abs(x-7.5) > 5-(y-22)/4 else 10 if y in (22, 30) else 9
+    d = ((x-7.5)/7.5)**2+((y-11)/11)**2
+    return 0 if d > 1 else 1 if d > .8 or (x*3+y*2) % 7 == 0 else 4 if x < 7 and y < 9 else 3
 def black(x, y): return 13
 
 gfx, meta, behav, names = [bytes(32)], [], [], {}
@@ -78,7 +95,12 @@ for hy in range(5):
     for hx in range(5): add(f'house{hx}{hy}', G, tiles(house, hx*16, hy*16, 2), 105 if (hx, hy) == (2, 4) else 0)
 add('floor', tiles(floor, 0, 0, 0)); add('mat', tiles(mat, 0, 0, 0), None, 101); F = tiles(floor, 0, 0, 0)
 for ty in range(2):
-    for tx in range(2): add(f'table{tx}{ty}', F, tiles(table, tx*16, ty*16, 2))
+    for tx in range(2):
+        add(f'table{tx}{ty}', F, tiles(table, tx*16, ty*16, 2))
+        add(f'shelf{tx}{ty}', tiles(lambda x, y: wall(x, y+16), 0, 0, 2) if ty == 0 else F, tiles(shelf, tx*16, ty*16, 2))
+for ty in range(3):
+    for tx in range(2): add(f'bed{tx}{ty}', F, tiles(bed, tx*16, ty*16, 2))
+for ty in range(2): add(f'plant{ty}', F, tiles(plant, 0, ty*16, 0))
 add('wall0', tiles(wall, 0, 0, 2)); add('wall1', tiles(wall, 0, 16, 2))
 def tileset(sec):
     return put(bytes([1, sec, 0, 0])+P(put(lz(b''.join(gfx))))+P(put(b''.join(struct.pack('<16H', *map(rgb, p)) for p in (PALS*6)[:16])))
@@ -103,7 +125,14 @@ def mp(rows, typ, warps=[], conns=[], signs=[]):
                 y0 = y
                 while rows[y0-1][x] == 'H': y0 -= 1
                 n, b, e = f'house{x-x0}{y-y0}', y > y0, 0 if y > y0 else 3  # you can walk behind the top of the roof
-            elif ch == 'B': n, b, e = f'table{(x-1) & 1}{(y-3) & 1}', 1, 0
+            elif ch in 'BNU':              # many-tile furniture: find its top left corner
+                x0, y0 = x, y
+                while x0 and r[x0-1] == ch: x0 -= 1
+                while rows[y0-1][x] == ch: y0 -= 1
+                n, b, e = {'B': 'table', 'N': 'bed', 'U': 'shelf'}[ch]+f'{x-x0}{y-y0}', 1, 0
+            elif ch == 'x': n, b, e = 'floor', 1, 0      # looks empty, but you cannot walk there
+            elif ch == 'l': n, b, e = 'plant0', 0, 3
+            elif ch == 'P': n, b, e = 'plant1', 1, 0
             else: n, b, e = K[ch]
             cells.append(names[n] | b << 10 | e << 12)
     bd = put(struct.pack('<4H', *(names[f'tree{x}{y}'] for y in range(2) for x in range(2))))
@@ -130,7 +159,7 @@ town = mp(["TTTTTTTTTTTTTTTTTTTT",
            "TTTTTTTTTTTTTTTTTTTT",
            "TTTTTTTTTTTTTTTTTTTT"], 1, [(5, 6, 0, 0, 1)], [(4, 4, 0, 8)], [(9, 6, 'Test Town')])
 route = mp(["TTTTTTTTTT", "TTTTTTTTTT", "TTggggggTT", "TTgggg..TT", "..........", "..........", "TT.~~~..TT", "TT.~~~..TT", "TTTTTTTTTT", "TTTTTTTTTT"], 3, [], [(3, -4, 0, 9)])
-room = mp(["WWWWWWWW", "WWWWWWWW", "ffffffff", "fBBfffff", "fBBfffff", "ffffffff", "ffffMfff"], 8, [(4, 6, 0, 9, 0)])
+room = mp(["WWWWWWWWWW", "WWWUUWWWWW", "fffUUfffff", "fBBffffNNl", "fBBffffNNP", "fffffffNNx", "ffffffffff", "ffffMfffff"], 8, [(4, 7, 0, 9, 0)])
 lift = mp(["WWWW", "WWWW", "ffff", "fMff"], 8, [(1, 3, 0, 127, 127)])
 groups = [[mp(["...", "...", "..."], 3) for _ in range(8)]+[route, town], [room, lift]]+[[mp(["ff", "ff"], 8)] for _ in range(32)]
 moved = 'moved' in sys.argv[2:]

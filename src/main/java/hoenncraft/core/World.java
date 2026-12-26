@@ -26,14 +26,22 @@ public final class World {
     private final GameMap home;
     public final Art art = new Art();
 
-    public World(Rom rom) throws IOException {
+    /** What the overview pictures show. */
+    record TileInfo(int[] picture, GameMap.Kind kind) { }
+    final Finder finder;
+    final Map<String, House> houses = new java.util.LinkedHashMap<>();
+    final Map<String, TileInfo> blockedTiles = new java.util.TreeMap<>();
+
+    public World(Rom rom) throws IOException { this(rom, new Rules(List.of())); }
+
+    public World(Rom rom, Rules rules) throws IOException {
         Tiles tiles = new Tiles(rom);
         int[][] headers = rom.findMaps();
         for (int g = 0; g < headers.length; g++) for (int m = 0; m < headers[g].length; m++) {
             if (headers[g][m] < 0) continue;
             GameMap map;
             try {
-                map = new GameMap(rom, tiles, g, m, headers[g][m]);
+                map = new GameMap(rom, tiles, rules, g, m, headers[g][m]);
             } catch (RuntimeException broken) {
                 continue; // One damaged map should not cost us the rest of the region.
             }
@@ -66,7 +74,18 @@ public final class World {
             for (int cx = m.worldX >> 4; cx <= m.worldX + m.width - 1 >> 4; cx++)
                 for (int cz = m.worldZ >> 4; cz <= m.worldZ + m.depth - 1 >> 4; cz++)
                     byChunk.computeIfAbsent(key(cx, cz), k -> new ArrayList<>()).add(m);
+        finder = new Finder(maps, rules);
+        for (GameMap m : maps) for (int i = 0; i < m.kind.length; i++) {
+            if (m.house[i] != null) houses.putIfAbsent(m.house[i].name, m.house[i]);
+            else if (!m.inside() && (m.kind[i] == GameMap.Kind.TREE || m.kind[i] == GameMap.Kind.ROCK || m.kind[i] == GameMap.Kind.SOLID && m.thing[i] == null))
+                blockedTiles.putIfAbsent(m.tileName(m.id[i]), new TileInfo(m.picture(m.id[i]), m.kind[i]));
+        }
         numberPictures();
+    }
+
+    /** How much was found, for the log. */
+    public String summary() {
+        return finder.things.size() + " different objects, " + houses.size() + " buildings, " + blockedTiles.size() + " tree and rock tiles";
     }
 
     /** Visits everything once, always in the same order, so each picture always gets the same block. */
@@ -209,21 +228,15 @@ public final class World {
                     ? upright(px, sx, sz, 1, Pixels.quarter(px, sx, 0)) : solid(Art.Skin.all(Pixels.quarter(px, sx, sz))));
             }
             case TREE -> {
-                if (m.inside()) { furniture(c, m, lx, lz, sx, sz, top, id); return; }
+                if (m.inside()) { object(c, m, lx, lz, sx, sz, top); return; }
                 c[top] = ground(m, m.plain(), sx, sz);
                 if (corner) tree(c, x, z, top);
                 barrier(c, top + 1, top + 4);
             }
             case ROCK, SOLID, SIGN -> {
                 if (rise == 0) cliffEdge(c, m, lx, lz, sx, sz, top, id);
-                else if (kind == GameMap.Kind.SIGN) {
-                    int[] px = m.cutout(id);
-                    c[top] = ground(m, m.plain(), sx, sz);
-                    if (corner) c[top + 1] = standing(Pixels.solid(px) < 16 ? m.picture(id) : px);
-                    barrier(c, top + 1, top + 2);
-                }
                 else if (m.isWall(lx, lz)) wall(c, m, lx, lz, sx, sz, top);
-                else if (m.isFurniture(lx, lz)) furniture(c, m, lx, lz, sx, sz, top, id);
+                else if (m.index(lx, lz) >= 0 && m.isLoose(lx, lz)) object(c, m, lx, lz, sx, sz, top);
                 else {
                     int[] px = m.picture(id);
                     c[top] = "dirt";
@@ -231,13 +244,33 @@ public final class World {
                     c[top + 2] = remember(m, 5, id, sx, sz, () -> upright(px, sx, sz, 0, Pixels.quarter(px, sx, sz)));
                 }
             }
-            default -> c[top] = ground(m, id, sx, sz);
+            default -> {
+                c[top] = ground(m, id, sx, sz);
+                if (m.index(lx, lz) >= 0) pieces(c, m, m.index(lx, lz), sx, sz, top, Art.Family.OVER);
+            }
         }
     }
 
-    private String standing(int[] px) {
-        String b = art.block(Art.Family.STANDING, px);
-        return b == null ? "barrier" : b;
+    /** A cell with an object on it, or an empty one that the game simply does not let you walk on. */
+    private void object(String[] c, GameMap m, int x, int z, int sx, int sz, int top) {
+        int i = m.index(x, z);
+        boolean flat = m.thing[i] != null && m.thing[i].form == Thing.Form.FLAT;
+        c[top] = ground(m, flat ? m.id[i] : m.thing[i] == null ? m.id[i] : m.floorUnder(x, z), sx, sz);
+        pieces(c, m, i, sx, sz, top, Art.Family.OBJECT);
+        barrier(c, top + 1, top + 2);
+    }
+
+    /** Up to four objects can share a cell, each hanging from its own corner of it. */
+    private void pieces(String[] c, GameMap m, int i, int sx, int sz, int top, Art.Family family) {
+        List<GameMap.Placed> here = m.pieces.get(i);
+        if (here == null) return;
+        Map<Integer, Integer> taken = new HashMap<>();
+        for (GameMap.Placed p : here) {
+            int slot = taken.merge(p.level(), 1, Integer::sum) - 1;
+            if (slot != sx * 2 + sz) continue;
+            String b = art.block(family, slot == 0 ? p.piece() : new Piece(p.piece().elements() + "@" + slot, p.piece().textures()));
+            if (b != null) c[top + 1 + p.level() * 2] = b;
+        }
     }
 
     /** The edge of a cliff: its front shows the rock, its top belongs to the ground behind it. */
@@ -254,44 +287,13 @@ public final class World {
     /** The back wall of a room: its two rows of tiles stand on top of each other. */
     private void wall(String[] c, GameMap m, int x, int z, int sx, int sz, int top) {
         boolean two = m.isWall(x, 1);
-        int[] low = m.picture(m.id[m.index(x, two ? 1 : 0)]), high = m.picture(m.id[m.index(x, 0)]);
+        int[] low = m.picture(m.wallId(x, two ? 1 : 0)), high = m.picture(m.wallId(x, 0));
         int[] cap = Pixels.flat(high[8]);
         c[top] = ground(m, m.plain(), sx, sz);
         for (int y = 0; y < (two ? 4 : 2); y++) {
             int[] face = Pixels.quarter(y < 2 && two ? low : high, sx, 1 - (y & 1));
             c[top + 1 + y] = solid(new Art.Skin(face, cap, cap, cap, cap));
         }
-    }
-
-    /**
-     * Tables, counters and fences are drawn from above and from the front at the same time. The bottom half tile is the
-     * front; everything above it is laid out flat on top.
-     */
-    private void furniture(String[] c, GameMap m, int x, int z, int sx, int sz, int top, int id) {
-        c[top] = ground(m, m.plain(), sx, sz);
-        int south = 0, north = 0;
-        while (south < 16 && m.isFurniture(x, z + south + 1)) south++;
-        while (north < 16 && m.isFurniture(x, z - north - 1)) north++;
-        int[] px = m.cutout(id), above = m.overheadAt(x, z - 1);
-        int n = Pixels.solid(px);
-        boolean tall = Pixels.solid(above) >= 8, alone = south + north == 0;
-        if (alone && (tall && n < 250 || n < (m.inside() ? 110 : 200))) {
-            if (sx == 0 && sz == 0) {
-                c[top + 1] = standing(n < 8 ? m.picture(id) : px);
-                if (tall) c[top + 3] = standing(above);
-            }
-            barrier(c, top + 1, top + 2);
-            return;
-        }
-        int s = south * 2 + 1 - sz, last = (south + north + 1) * 2 - 1, up = Math.min(s + 1, last);
-        int[] front = box(m, x, z + south), lid = box(m, x, z + south - (up >> 1));
-        c[top + 1] = upright(front, sx, sz, 1, Pixels.quarter(lid, sx, 1 - (up & 1)));
-        barrier(c, top + 2, top + 3);
-    }
-    private static int[] box(GameMap m, int x, int z) {
-        int id = m.id[m.index(x, z)];
-        int[] px = m.cutout(id);
-        return Pixels.solid(px) < 40 ? m.picture(id) : Pixels.fill(px);
     }
 
     /** A tile somewhere in the world, whichever map or border it comes from. */

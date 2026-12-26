@@ -16,6 +16,8 @@ public final class GameMap {
     public record Warp(int x, int z, int warpId, int map, int group) {
         public boolean dynamic() { return map == 127 && group == 127; }
     }
+    /** A chunk of an object standing on some cell, and how many tiles up it is. */
+    record Placed(int level, Piece piece) {}
     public record Link(int direction, int offset, int group, int map) {}
 
     public final int group, num, width, depth, type;
@@ -41,15 +43,23 @@ public final class GameMap {
     private final Map<Integer, int[]> cutouts = new ConcurrentHashMap<>();
     /** The building each cell belongs to, if any. */
     final House[] house;
+    /** The object each cell belongs to, and the model pieces standing on each cell. */
+    final Thing[] thing;
+    final Map<Integer, List<Placed>> pieces = new HashMap<>();
+    /** Where the layout sits in the file: maps with the same number are the same room. */
+    final int layout;
+    private final Rules rules;
+    private final int[] plainWall = {-1, -1};
     final String[] text;
     private final boolean[] blocked;
     private final int[] elevation;
 
-    GameMap(Rom rom, Tiles tiles, int group, int num, int header) {
+    GameMap(Rom rom, Tiles tiles, Rules rules, int group, int num, int header) {
+        this.rules = rules;
         this.group = group;
         this.num = num;
         this.type = rom.u8(header + 0x17);
-        int layout = rom.ptr(header);
+        layout = rom.ptr(header);
         width = rom.s32(layout);
         depth = rom.s32(layout + 4);
         int border = rom.ptr(layout + 8), grid = rom.ptr(layout + 12);
@@ -65,6 +75,7 @@ public final class GameMap {
         height = new int[n];
         rise = new int[n];
         house = new House[n];
+        thing = new Thing[n];
         text = new String[n];
         blocked = new boolean[n];
         elevation = new int[n];
@@ -76,6 +87,7 @@ public final class GameMap {
             behaviour[i] = tiles.behaviour(primary, secondary, id);
             colour[i] = tiles.colour(primary, secondary, id);
             kind[i] = classify(behaviour[i], colour[i], blocked[i]);
+            if (blocked[i] && !inside() && (kind[i] == Kind.TREE || kind[i] == Kind.ROCK || kind[i] == Kind.SOLID)) kind[i] = rules.kind(tileName(id), kind[i]);
         }
         for (int i = 0; i < 4; i++) {
             int id = rom.u16(border + i * 2) & 0x3FF;
@@ -100,6 +112,64 @@ public final class GameMap {
             }
         }
         computeRise();
+        findPlainWall();
+    }
+
+    private final Map<Integer, String> tileNames = new ConcurrentHashMap<>();
+    String tileName(int metatile) { return tileNames.computeIfAbsent(metatile, t -> Thing.name(picture(t), 16)); }
+    /** The same number for the same tile in every map that uses the tileset. */
+    int tileKey(int x, int z) { int t = id[index(x, z)]; return (t < 512 ? primary : secondary) * 512 + t % 512; }
+
+    private void findPlainWall() {
+        for (int z = 0; z < 2 && z < depth; z++) {
+            Map<Integer, Integer> count = new HashMap<>();
+            for (int x = 0; x < width; x++) if (isWall(x, z)) count.merge(id[z * width + x], 1, Integer::sum);
+            int row = z;
+            count.entrySet().stream().max(Map.Entry.<Integer, Integer>comparingByValue().thenComparing(Map.Entry.comparingByKey()))
+                .filter(e -> e.getValue() > 1).ifPresent(e -> plainWall[row] = e.getKey());
+        }
+    }
+
+    /** The wall as it looks behind furniture. */
+    int wallId(int x, int z) {
+        int i = index(x, z);
+        return thing[i] != null && thing[i].form != Thing.Form.WALL && plainWall[z] >= 0 ? plainWall[z] : id[i];
+    }
+
+    /** The pixels at a cell that belong to some object, or null when there is only floor, wall, nature or a building. */
+    int[] content(int x, int z) {
+        int i = index(x, z);
+        if (house[i] != null || kind[i] == Kind.VOID || kind[i] == Kind.WATER) return null;
+        if (isWall(x, z)) {
+            if (plainWall[z] < 0 || id[i] == plainWall[z]) return null;
+            int[] px = picture(id[i]).clone(), wall = picture(plainWall[z]);
+            for (int p = 0; p < 256; p++) if (px[p] == wall[p]) px[p] = 0;
+            return Pixels.solid(px) < 12 ? null : px;
+        }
+        if (walkable(x, z)) {
+            int[] over = overhead(id[i]);
+            return Pixels.solid(over) < 4 || !isLoose(x, z + 1) && !isLoose(x, z + 2) ? null : over;
+        }
+        if (!isLoose(x, z)) return null;
+        int[] px = cutout(id[i]);
+        return Pixels.solid(px) < 20 ? null : px;
+    }
+
+    /** Something that stands on the floor by itself, as opposed to cliffs, trees, walls and buildings. */
+    boolean isLoose(int x, int z) {
+        int i = index(x, z);
+        if (i < 0 || house[i] != null || isWall(x, z) || walkable(x, z)) return false;
+        if (kind[i] == Kind.SIGN) return true;
+        return inside() ? isMass(i) || kind[i] == Kind.TREE : kind[i] == Kind.SOLID && rise[i] > 0;
+    }
+
+    /** The floor that continues underneath an object. */
+    int floorUnder(int x, int z) {
+        for (int r = 1; r <= 3; r++) for (int[] d : new int[][] {{0, 1}, {-1, 0}, {1, 0}, {0, -1}}) {
+            int nx = x + d[0] * r, nz = z + d[1] * r;
+            if (walkable(nx, nz) && !isWarpCell(nx, nz) && Pixels.solid(overhead(id[index(nx, nz)])) == 0) return id[index(nx, nz)];
+        }
+        return plain;
     }
 
     private static Kind classify(int b, int rgb, boolean blocked) {
@@ -267,10 +337,17 @@ public final class GameMap {
             List<Integer> cells = flood(w, 6, 6);
             // Too big to be a house: it has run into the cliff behind it.
             if (cells.size() > 60) cells = flood(w, 3, 4);
-            int minZ = w.z;
-            for (int i : cells) minZ = Math.min(minZ, i / width);
-            int rows = w.z - minZ + 1;
-            House built = new House(height[start], rows >= 6 ? 3 : rows >= 3 ? 2 : 1);
+            int minZ = w.z, minX = w.x, maxX = w.x;
+            for (int i : cells) {
+                minZ = Math.min(minZ, i / width);
+                minX = Math.min(minX, i % width);
+                maxX = Math.max(maxX, i % width);
+            }
+            int rows = w.z - minZ + 1, wide = maxX - minX + 1;
+            int[][] parts = new int[wide * rows][];
+            for (int i : cells) parts[(i / width - minZ) * wide + i % width - minX] = cutout(id[i]);
+            Thing whole = new Thing(wide, rows, parts);
+            House built = new House(height[start], Math.max(1, Math.min(rows, rules.wallRows(whole.name, rows >= 6 ? 3 : rows >= 3 ? 2 : 1))), wide, rows, whole.name, whole.px);
             List<int[]> front = new ArrayList<>(), top = new ArrayList<>();
             for (int i : cells) if (i != start) (i / width > w.z - built.wallRows ? front : top).add(cutout(id[i]));
             built.wall = Pixels.material(front);
@@ -313,12 +390,6 @@ public final class GameMap {
         int i = index(x, z);
         return inside() && i >= 0 && isMass(i) && (z == 0 || z == 1 && isMass(index(x, 0)));
     }
-    /** Tables, counters, fences: things that are seen from the front and from above at once. */
-    boolean isFurniture(int x, int z) {
-        int i = index(x, z);
-        return i >= 0 && house[i] == null && !isWall(x, z) && rise[i] > 0 && (kind[i] == Kind.SOLID || inside() && kind[i] == Kind.ROCK);
-    }
-
     /** How many cells of the same house follow in one direction. */
     int run(int x, int z, int dx, int dz) {
         House h = house[index(x, z)];

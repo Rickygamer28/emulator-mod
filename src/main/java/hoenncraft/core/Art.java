@@ -20,7 +20,8 @@ public final class Art {
     public enum Family {
         /** Solid cube. */ GROUND(96),
         /** Flat picture lying on top of water. */ FLAT(8),
-        /** Upright pixel model that blocks the way. */ STANDING(8),
+        /** Part of an object that blocks the way. */ OBJECT(28),
+        /** Part of an object that hangs over open floor. */ OVER(12),
         /** Upright pixel model you can walk through. */ GRASS(2),
         /** Trees and roofs. */ MODEL(56);
 
@@ -39,6 +40,7 @@ public final class Art {
         }
     }
 
+    private final Map<Family, List<Piece>> pieces = new HashMap<>();
     private final Map<Family, List<Skin>> skins = new HashMap<>();
     private final Map<Family, Map<List<Object>, String>> names = new HashMap<>();
     private boolean closed;
@@ -47,6 +49,7 @@ public final class Art {
     Art() {
         for (Family f : Family.values()) {
             skins.put(f, new ArrayList<>());
+            pieces.put(f, new ArrayList<>());
             names.put(f, new HashMap<>());
         }
     }
@@ -54,15 +57,16 @@ public final class Art {
     String block(Family family, int[] argb) { return block(family, Skin.all(argb)); }
 
     /** The block with this skin, or null once the stock has run out. */
-    String block(Family family, Skin skin) {
+    String block(Family family, Skin skin) { return block(family, skin.key(), skins.get(family), skin); }
+    String block(Family family, Piece piece) { return block(family, piece.key(), pieces.get(family), piece); }
+
+    private <T> String block(Family family, List<Object> key, List<T> list, T look) {
         Map<List<Object>, String> known = names.get(family);
-        List<Object> key = skin.key();
         String name = known.get(key);
         if (name != null || closed) return name;
-        List<Skin> list = skins.get(family);
         if (list.size() >= family.blocks * PER_BLOCK) { refused++; return null; }
         name = "hoenncraft:" + family.id(list.size() / PER_BLOCK) + "[tile=" + list.size() % PER_BLOCK + "]";
-        list.add(skin);
+        list.add(look);
         known.put(key, name);
         return name;
     }
@@ -71,14 +75,18 @@ public final class Art {
     void close() { closed = true; }
 
     public List<Skin> skins(Family family) { return skins.get(family); }
+    public List<Piece> pieces(Family family) { return pieces.get(family); }
+    public int used(Family family) { return skins.get(family).size() + pieces.get(family).size(); }
     public int refused() { return refused; }
 
-    public static byte[] png(int[] argb) {
-        byte[] raw = new byte[16 * 65];
-        for (int y = 0, o = 0; y < 16; y++) {
+    public static byte[] png(int[] argb) { return png(argb, 16, 16); }
+
+    static byte[] png(int[] argb, int w, int h) {
+        byte[] raw = new byte[h * (1 + w * 4)];
+        for (int y = 0, o = 0; y < h; y++) {
             o++; // no filter
-            for (int x = 0; x < 16; x++) {
-                int c = argb[y * 16 + x];
+            for (int x = 0; x < w; x++) {
+                int c = argb[y * w + x];
                 raw[o++] = (byte) (c >> 16);
                 raw[o++] = (byte) (c >> 8);
                 raw[o++] = (byte) c;
@@ -88,13 +96,14 @@ public final class Art {
         Deflater deflater = new Deflater();
         deflater.setInput(raw);
         deflater.finish();
-        byte[] packed = new byte[2048];
-        int n = deflater.deflate(packed);
+        ByteArrayOutputStream packed = new ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        while (!deflater.finished()) packed.write(buffer, 0, deflater.deflate(buffer));
         deflater.end();
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         out.writeBytes(new byte[] {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'});
-        chunk(out, "IHDR", ByteBuffer.allocate(13).putInt(16).putInt(16).put((byte) 8).put((byte) 6).array());
-        chunk(out, "IDAT", java.util.Arrays.copyOf(packed, n));
+        chunk(out, "IHDR", ByteBuffer.allocate(13).putInt(w).putInt(h).put((byte) 8).put((byte) 6).array());
+        chunk(out, "IDAT", packed.toByteArray());
         chunk(out, "IEND", new byte[0]);
         return out.toByteArray();
     }

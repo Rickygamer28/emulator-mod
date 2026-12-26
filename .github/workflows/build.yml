@@ -87,7 +87,7 @@ jobs:
       - name: Save the pictures to the screenshots branch
         if: always()
         run: |
-          mkdir -p /tmp/out && cp run/screenshots/*.png stuck.txt /tmp/out/ || true
+          mkdir -p /tmp/out && cp run/screenshots/*.png run/pokemon/overview/*.png stuck.txt /tmp/out/ || true
           grep -v DEBUG client.log | tail -3000 > /tmp/out/client.log
           cd /tmp/out && git init -q -b screenshots
           git add . && git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Pictures of ${GITHUB_SHA}"

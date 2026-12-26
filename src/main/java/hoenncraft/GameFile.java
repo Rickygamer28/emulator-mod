@@ -2,6 +2,8 @@ package hoenncraft;
 
 import hoenncraft.core.Art;
 import hoenncraft.core.Rom;
+import hoenncraft.core.Rules;
+import hoenncraft.core.Sheet;
 import hoenncraft.core.World;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -24,6 +26,31 @@ public final class GameFile {
         return w != null ? w : load();
     }
 
+    /** The player's own corrections, one per line, in pokemon/shapes.txt. */
+    private static List<String> corrections() {
+        try {
+            Path file = folder().resolve("shapes.txt");
+            return Files.exists(file) ? Files.readAllLines(file) : List.of();
+        } catch (Exception e) {
+            HoennCraft.LOG.warn("Could not read shapes.txt", e);
+            return List.of();
+        }
+    }
+
+    /** Saves the numbered pictures in the background, so loading does not have to wait for them. */
+    private static void overview(World loaded) {
+        Thread thread = new Thread(() -> {
+            try {
+                Sheet.all(loaded, folder().resolve("overview"));
+                HoennCraft.LOG.info("Saved the overview pictures in {}", folder().resolve("overview"));
+            } catch (Exception e) {
+                HoennCraft.LOG.warn("Could not save the overview pictures", e);
+            }
+        }, "HoennCraft overview");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
     private static synchronized World load() {
         if (world != null) return world;
         // World generation asks for this constantly, so do not hammer the disk while there is no file.
@@ -39,11 +66,13 @@ public final class GameFile {
         }
         for (Path file : files) {
             try {
-                World loaded = new World(Rom.open(file));
+                World loaded = new World(Rom.open(file), new Rules(corrections()));
                 HoennCraft.LOG.info("Loaded {} maps from {}", loaded.maps.size(), file.getFileName());
                 for (Art.Family f : Art.Family.values())
-                    HoennCraft.LOG.info("  {} pictures: {} of {}", f, loaded.art.skins(f).size(), f.blocks * Art.PER_BLOCK);
+                    HoennCraft.LOG.info("  {} pictures: {} of {}", f, loaded.art.used(f), f.blocks * Art.PER_BLOCK);
                 if (loaded.art.refused() > 0) HoennCraft.LOG.warn("  {} pictures did not fit", loaded.art.refused());
+                HoennCraft.LOG.info("Analysed the whole game: {}", loaded.summary());
+                overview(loaded);
                 world = loaded;
                 return loaded;
             } catch (Exception e) {

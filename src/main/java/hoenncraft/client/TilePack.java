@@ -5,6 +5,7 @@ import com.google.gson.JsonParser;
 import hoenncraft.GameFile;
 import hoenncraft.HoennCraft;
 import hoenncraft.core.Art;
+import hoenncraft.core.Piece;
 import hoenncraft.core.Shape;
 import hoenncraft.core.World;
 import java.io.ByteArrayInputStream;
@@ -72,11 +73,20 @@ final class TilePack implements PackResources {
         Map<IntBuffer, String> textures = new HashMap<>();
         for (Art.Family family : Art.Family.values()) {
             List<Art.Skin> pictures = world == null ? List.of() : world.art.skins(family);
+            List<Piece> pieces = world == null ? List.of() : world.art.pieces(family);
             for (int block = 0; block < family.blocks; block++) {
                 StringBuilder variants = new StringBuilder("{\"variants\":{");
                 for (int t = 0; t < Art.PER_BLOCK; t++) {
                     int n = block * Art.PER_BLOCK + t;
                     String model = "none";
+                    if (n < pieces.size()) {
+                        model = family.name().toLowerCase(java.util.Locale.ROOT) + "_" + n;
+                        out.put("models/block/" + model + ".json", utf8(model(pieces.get(n), px -> textures.computeIfAbsent(IntBuffer.wrap(px), k -> {
+                            String name = "tile_" + textures.size();
+                            out.put("textures/block/" + name + ".png", Art.png(px));
+                            return HoennCraft.ID + ":block/" + name;
+                        }))));
+                    }
                     if (n < pictures.size()) {
                         Art.Skin skin = pictures.get(n);
                         model = family.name().toLowerCase(java.util.Locale.ROOT) + "_" + n;
@@ -110,9 +120,15 @@ final class TilePack implements PackResources {
         return switch (family) {
             case GROUND, MODEL -> "{\"parent\":\"minecraft:block/cube_all\",\"textures\":{\"all\":\"" + texture + "\"}}";
             case FLAT -> "{\"parent\":\"hoenncraft:block/flat\",\"textures\":{\"all\":\"" + texture + "\"}}";
-            case STANDING -> Shape.standing(skin.south(), texture);
+            case OBJECT, OVER -> throw new IllegalStateException();
             case GRASS -> "{\"parent\":\"hoenncraft:block/tuft\",\"textures\":{\"all\":\"" + texture + "\"}}";
         };
+    }
+
+    private static String model(Piece piece, Function<int[], String> textures) {
+        StringBuilder s = new StringBuilder("{\"ambientocclusion\":false,\"textures\":{\"particle\":\"#t0\"");
+        for (int i = 0; i < piece.textures().size(); i++) s.append(",\"t").append(i).append("\":\"").append(textures.apply(piece.textures().get(i))).append('"');
+        return s.append("},\"elements\":[").append(piece.placedElements()).append("]}").toString();
     }
 
     private static byte[] utf8(String s) { return s.getBytes(StandardCharsets.UTF_8); }

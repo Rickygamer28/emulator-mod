@@ -30,7 +30,7 @@ public final class TileBlock extends Block {
     private static BlockBehaviour.Properties properties(Art.Family family) {
         BlockBehaviour.Properties p = BlockBehaviour.Properties.of().strength(1.0F).sound(SoundType.GRASS);
         if (family != Art.Family.GROUND) p.noOcclusion();
-        if (family == Art.Family.FLAT || family == Art.Family.GRASS) p.noCollission().instabreak();
+        if (family == Art.Family.FLAT || family == Art.Family.GRASS || family == Art.Family.OVER) p.noCollission().instabreak();
         return p;
     }
 
@@ -44,6 +44,6 @@ public final class TileBlock extends Block {
 
     @Override
     protected VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
-        return family == Art.Family.STANDING ? TALL : super.getCollisionShape(state, level, pos, context);
+        return family == Art.Family.OBJECT ? TALL : super.getCollisionShape(state, level, pos, context);
     }
 }

@@ -1,0 +1,131 @@
+package hoenncraft.core;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Looks at every map in the game together to find out which tiles belong to the same object. Two tiles that are always
+ * found side by side are one object; two that are often seen apart are not; for the rest, the pictures decide.
+ */
+final class Finder {
+    private final Map<Long, Integer> seen = new HashMap<>();
+    private final Map<Long, Integer> pairs = new HashMap<>();
+    private final Rules rules;
+    /** Every different object in the game, by name. */
+    final Map<String, Thing> things = new LinkedHashMap<>();
+    private final Map<String, Map<Thing.Spot, Piece>> models = new HashMap<>();
+
+    Finder(List<GameMap> maps, Rules rules) {
+        this.rules = rules;
+        // Towns share many rooms, and one room copied sixteen times is still only one example.
+        Set<Integer> layouts = new HashSet<>();
+        for (GameMap m : maps) if (layouts.add(m.layout)) count(m);
+        for (GameMap m : maps) find(m);
+    }
+
+    private static long pair(int a, int b, boolean down) { return ((long) a * 0x9E3779B1L ^ (long) b * 0x85EBCA6BL << 7) << 1 | (down ? 1 : 0); }
+
+    private void count(GameMap m) {
+        for (int z = 0; z < m.depth; z++) for (int x = 0; x < m.width; x++) {
+            int a = m.tileKey(x, z);
+            if (x + 1 < m.width) { add(a, 0); add(m.tileKey(x + 1, z), 1); pairs.merge(pair(a, m.tileKey(x + 1, z), false), 1, Integer::sum); }
+            if (z + 1 < m.depth) { add(a, 2); add(m.tileKey(x, z + 1), 3); pairs.merge(pair(a, m.tileKey(x, z + 1), true), 1, Integer::sum); }
+        }
+    }
+    private void add(int tile, int side) { seen.merge((long) tile << 2 | side, 1, Integer::sum); }
+
+    private boolean together(GameMap m, int[] a, int[] b, int ax, int az, boolean down) {
+        int both = 0, same = 0;
+        for (int i = 0; i < 16; i++) {
+            int p = down ? a[240 + i] : a[i * 16 + 15], q = down ? b[i] : b[i * 16];
+            if (p == 0 || q == 0) continue;
+            both++;
+            int dr = Math.abs((p >> 16 & 255) - (q >> 16 & 255)), dg = Math.abs((p >> 8 & 255) - (q >> 8 & 255)), db = Math.abs((p & 255) - (q & 255));
+            boolean outline = (p >> 16 & 255) < 100 && (p >> 8 & 255) < 100 && (p & 255) < 125;
+            if (dr + dg + db < 60 && !outline) same++;
+        }
+        if (both < 2) return false;
+        // The part you can walk behind always belongs to what stands below it.
+        if (down && m.walkable(ax, az) && !m.walkable(ax, az + 1)) return true;
+        int ka = m.tileKey(ax, az), kb = down ? m.tileKey(ax, az + 1) : m.tileKey(ax + 1, az);
+        int n = pairs.getOrDefault(pair(ka, kb, down), 0);
+        double pa = (double) n / Math.max(1, seen.getOrDefault((long) ka << 2 | (down ? 2 : 0), 1));
+        double pb = (double) n / Math.max(1, seen.getOrDefault((long) kb << 2 | (down ? 3 : 1), 1));
+        if (n >= 3 && pa >= 0.9 && pb >= 0.9) return true;
+        if (ka != kb && n >= 2 && pa < 0.35 && pb < 0.35) return false;
+        return same >= Math.max(3, both * 0.4);
+    }
+
+    private void find(GameMap m) {
+        int[][] content = new int[m.width * m.depth][];
+        for (int i = 0; i < content.length; i++) content[i] = m.content(i % m.width, i / m.width);
+        boolean[] done = new boolean[content.length];
+        for (int s = 0; s < content.length; s++) {
+            if (content[s] == null || done[s]) continue;
+            List<Integer> cells = new ArrayList<>();
+            ArrayDeque<Integer> queue = new ArrayDeque<>();
+            queue.add(s);
+            done[s] = true;
+            while (!queue.isEmpty()) {
+                int i = queue.poll(), x = i % m.width, z = i / m.width;
+                cells.add(i);
+                if (x + 1 < m.width) link(m, content, done, queue, i, i + 1, i, false);
+                if (x > 0) link(m, content, done, queue, i - 1, i, i, false);
+                if (z + 1 < m.depth) link(m, content, done, queue, i, i + m.width, i, true);
+                if (z > 0) link(m, content, done, queue, i - m.width, i, i, true);
+            }
+            place(m, content, cells);
+        }
+    }
+
+    private void link(GameMap m, int[][] content, boolean[] done, ArrayDeque<Integer> queue, int a, int b, int from, boolean down) {
+        int other = a == from ? b : a;
+        if (content[other] == null || done[other] || !together(m, content[a], content[b], a % m.width, a / m.width, down)) return;
+        done[other] = true;
+        queue.add(other);
+    }
+
+    private void place(GameMap m, int[][] content, List<Integer> cells) {
+        int x0 = 9999, z0 = 9999, x1 = 0, z1 = 0;
+        boolean onlyWall = true, onlyAbove = true, tall = false, low = false, sign = false;
+        for (int i : cells) {
+            int x = i % m.width, z = i / m.width, b = m.behaviour[i];
+            x0 = Math.min(x0, x); z0 = Math.min(z0, z); x1 = Math.max(x1, x); z1 = Math.max(z1, z);
+            onlyWall &= m.isWall(x, z);
+            onlyAbove &= m.walkable(x, z);
+            tall |= Behaviour.isTall(b);
+            low |= Behaviour.isLow(b);
+            sign |= !m.inside() && m.text[i] != null;
+        }
+        if (onlyWall || onlyAbove) return; // pictures and windows stay part of the wall
+        int wide = x1 - x0 + 1, deep = z1 - z0 + 1;
+        int[][] tiles = new int[wide * deep][];
+        for (int i : cells) tiles[(i / m.width - z0) * wide + i % m.width - x0] = content[i];
+        int wall = 0;
+        while (m.isWall(x0, z0 + wall) || m.isWall(x1, z0 + wall)) wall++;
+        Thing t = new Thing(wide, deep, tiles);
+        String key = t.name + "/" + wall;
+        Thing known = things.get(t.name);
+        if (known != null) known.uses++; else { things.put(t.name, t); t.uses = 1; }
+        Map<Thing.Spot, Piece> model = models.get(key);
+        if (model == null) {
+            t.measure(wall * 16, tall, low);
+            if (sign && cells.size() <= 2) t.form = Thing.Form.STAND;
+            rules.apply(t);
+            if (known != null) { known.form = t.form; known.front = t.front; }
+            models.put(key, model = t.pieces());
+        }
+        for (int i : cells) m.thing[i] = known != null ? known : t;
+        int ox = x0, oz = z0;
+        model.forEach((spot, piece) -> {
+            int i = m.index(ox + spot.x(), oz + spot.z());
+            if (i >= 0) m.pieces.computeIfAbsent(i, k -> new ArrayList<>()).add(new GameMap.Placed(spot.level(), piece));
+        });
+    }
+}

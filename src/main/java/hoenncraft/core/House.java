@@ -5,11 +5,17 @@ package hoenncraft.core;
  * the sides and the back.
  */
 final class House {
-    final int floor, wallRows;
+    final int floor, wallRows, wide, deep;
+    final String name;
+    final int[] picture;
     int[] wall, roof;
 
-    House(int floor, int wallRows) {
+    House(int floor, int wallRows, int wide, int deep, String name, int[] picture) {
         this.floor = floor;
         this.wallRows = wallRows;
+        this.wide = wide;
+        this.deep = deep;
+        this.name = name;
+        this.picture = picture;
     }
 }

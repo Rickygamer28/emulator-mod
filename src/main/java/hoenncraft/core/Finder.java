@@ -66,8 +66,19 @@ final class Finder {
         if (n >= 3 && pa >= 0.9 && pb >= 0.9) return true;
         if (ka != kb && na >= 4 && nb >= 4 && pa < 0.35 && pb < 0.35) return false;
         if (building && down && line >= 9 && Math.min(pa, pb) >= 0.3) return true;
+        // The dark line under a roof can also lie exactly between two tiles, and then only one side shows it.
+        if (building && down && both >= 12 && Math.min(pa, pb) >= 0.3 && (edge(a, 240) >= 10 || edge(b, 0) >= 10)) return true;
         if (building && line < both * 0.6 && both >= 6 && alike(a, b)) return true;
         return same >= Math.max(3, both * 0.4);
+    }
+
+    private static int edge(int[] px, int from) {
+        int n = 0;
+        for (int i = from; i < from + 16; i++) {
+            int c = px[i];
+            if (c != 0 && ((c >> 16 & 255) * 3 + (c >> 8 & 255) * 6 + (c & 255)) / 10 < 100) n++;
+        }
+        return n;
     }
 
     /** Mostly the same colours in both, as in two tiles of one roof. */

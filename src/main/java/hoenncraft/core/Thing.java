@@ -185,9 +185,20 @@ final class Thing {
             int[][] column = new int[deep][];
             boolean any = false;
             for (int z = 0; z < deep; z++) any |= (column[z] = tiles[z * wide + x]) != null;
-            if (!any || !new Thing(1, deep, column).slim()) return false;
+            // Half a round table also looks slim, but it is not the same on its left and right.
+            Thing one = any ? new Thing(1, deep, column) : null;
+            if (one == null || !one.slim() || !one.isEven()) return false;
         }
         return true;
+    }
+    private boolean isEven() {
+        int rows = 0, even = 0;
+        for (int y = 0; y < h; y++) {
+            if (left(y) < 0) continue;
+            rows++;
+            if (Math.abs(left(y) + right(y) - w) <= 4) even++;
+        }
+        return even >= rows * 0.75;
     }
     private boolean slim() {
         int top = first(), size = last() - top, straight = 0, rows = 0, widest = 0;

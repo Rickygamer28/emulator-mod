@@ -50,7 +50,7 @@ public final class HoennCraft {
 
     private static final ResourceLocation PACE = ResourceLocation.fromNamespaceAndPath(ID, "hoenn_pace");
     /** Goes up whenever Hoenn is laid out differently, so that worlds made by older versions get rebuilt. */
-    private static final int LAYOUT = 7;
+    private static final int LAYOUT = 8;
 
     // Names of the notes kept on each player.
     private static final String HOME = "hoenncraft_home", LAST_WARP = "hoenncraft_last_warp", WAITING = "hoenncraft_waiting", LAID_OUT = "hoenncraft_layout";

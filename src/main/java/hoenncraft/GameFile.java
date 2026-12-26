@@ -42,6 +42,7 @@ public final class GameFile {
         Thread thread = new Thread(() -> {
             try {
                 Sheet.all(loaded, folder().resolve("overview"));
+                Sheet.maps(loaded, folder().resolve("overview").resolve("maps"));
                 HoennCraft.LOG.info("Saved the overview pictures in {}", folder().resolve("overview"));
             } catch (Exception e) {
                 HoennCraft.LOG.warn("Could not save the overview pictures", e);

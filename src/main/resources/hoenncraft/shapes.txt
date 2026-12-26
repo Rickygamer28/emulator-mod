@@ -31,9 +31,9 @@ HSOVN stand
 O8E02 stand
 VEXF2 stand
 J2B0G stand
-UHDW5 stand
-QGTIQ stand
-61EDL stand
+UHDW5 thin
+QGTIQ thin
+61EDL thin
 1HPMG stand
 KTUF9 stand
 MTANR stand
@@ -101,17 +101,75 @@ R8UW9 box 8
 SBYC1 box 14
 RNRBV box 11
 RNTFH box 10
-# Standing up: cupboards and shelves
-WZ074 box 43
-IGJDC box 26
-9RSRD box 24
+# Buildings, by one of their tiles
+@W2BVT flat           # stone houses with a vent
+@0GV7W flat           # houses with battlements
+@XORMN flat           # long low halls
+@TNDOZ flat           # orange roofs
+@9R2IH house 24 flat  # green palace
+@X3F6Y house 53 flat  # hall with two glass domes
+@9WSMS mark slope -8 4 38 46
+@M8I1W mark slope -24 4 22 46
+@QVKM1 front          # tower of glass
+@V4K0X front          # old stone hall
+@V4K0X mark top 0 0 64 40
+@3BVIQ house 41 flat  # white hall with an upper floor
+@3BVIQ mark front 43 14 117 34
+@GT39N house 81 flat  # space centre, with its rocket and towers
+@GT39N mark front 14 -48 29 0
+@GT39N mark front 32 -32 48 0
+@GT39N mark front 50 -48 71 0
+@GT39N mark front 96 -48 112 0
+@OK0ZW steps 10 6 24 104  # pyramid
+@OMGW8 round          # pointed towers
+@HU2EA dome
+@H15N3 dome
+@FPMXL floor -15 7 31 16
+@CG8G3 front
+@N6E9O low            # flower bed
+@Z2JMI low            # fountain
+# Furniture seen from above and in front at once
+IGJDC box 12
+WZ074 box 22
+9RSRD box 16
 Y80EP box 24
-# Buildings
-74WBZ house 47 flat
-VH9E2 house 32 flat
-QE08M house 32 flat
-NWS55 house 54 sloping
-XNANR house 24 sloping 17 63 71 80
-ZQDFT front
-KBKZH front
-QNFRO round
+ULEC0 box 26
+YQBHN box 40
+VGAOL box 40
+1NH7R box 40
+# Rocks in the sea and other round things
+NG1JZ round
+OIO9X round
+YASHG round
+5M9MK round
+MQ5ZH round
+WCA7V flat
+6PL1P flat
+SL6DV round
+FEANW round
+1E17Y round
+CF1VI round
+JWD8R round
+26B13 round
+# Flags
+9ATK9 thin
+8SZAU thin
+6Z78B thin
+RWKZ2 thin
+QJ7XM box 8
+2YP2N thin
+# More of the above
+SWLWF arch
+IOO3B box 22
+3RJFZ box 21
+CNE88 box 22
+43SXJ box 15
+YX229 box 11
+KE3GE stand
+FJP7B stand
+KVVJJ stand
+LYCR7 round
+FHOTD round
+5SHCU round
+RVRBT round
+923PB round

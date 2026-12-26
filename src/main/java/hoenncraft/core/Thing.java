@@ -12,7 +12,7 @@ import java.util.Map;
  * front is, that can be undone exactly: the front stands up and the rest becomes the top.
  */
 class Thing {
-    enum Form { FLAT, WALL, STAND, ROUND, BOX }
+    enum Form { FLAT, WALL, THIN, STAND, ROUND, BOX }
     record Spot(int x, int z, int level) { }
 
     /** Size in tiles, and the joined picture in pixels. */
@@ -70,13 +70,15 @@ class Thing {
             if (y >= 0) hanging = Math.max(hanging, base[x] - y - 1);
         }
         // Whatever reaches up over the wall is a tall thing standing against it.
-        if (wallRows > top + 3 && size >= 20) tall = true;
+        if (wallRows > top + 3 && size >= 20 && wallRows >= bottom) tall = true;
         int min = Math.max(Math.max(3, hanging + 2), wallRows > top ? wallRows - top : 0), max = Math.max(min, size - 2);
         if (size <= 18) min = Math.max(min, Math.min(6, size / 2));
-        if (tall) min = Math.max(min, size - 10);
+        if (tall) min = Math.max(min, Math.min(size - 10, 44));
+        // Partitions and fences that run away from you are long, not high.
+        max = Math.max(min, Math.min(max, 48));
         if (low) max = Math.max(min, Math.min(max, 14));
         double best = -9;
-        front = Math.max(min, Math.min(max, tall ? size - 5 : size <= 18 ? size / 2 : 10));
+        front = Math.max(min, Math.min(max, tall ? Math.min(size - 5, 46) : size <= 18 ? size / 2 : 10));
         for (int s = min; s <= max; s++) {
             int columns = 0, edge = 0, n1 = 0, n2 = 0;
             long above = 0, below = 0;
@@ -93,10 +95,10 @@ class Thing {
             }
             if (columns < w / 4 || n1 == 0 || n2 == 0) continue;
             double darker = Math.max(-1, Math.min(1, ((double) above / n1 - (double) below / n2) / 45));
-            double score = (double) edge / columns + 0.8 * darker - Math.abs(s - (tall ? size - 5 : 10)) / 45.0;
+            double score = (double) edge / columns + 0.8 * darker - Math.abs(s - (tall ? Math.min(size - 5, 46) : 10)) / 45.0;
             if (score > best) { best = score; front = s; }
         }
-        if (best < 0.35) front = Math.max(min, Math.min(max, tall ? size - 5 : size <= 18 ? size / 2 : 10));
+        if (best < 0.35) front = Math.max(min, Math.min(max, tall ? Math.min(size - 5, 46) : size <= 18 ? size / 2 : 10));
     }
 
     /** Shelves, lockers and statues that stand free in a room: one tile wide and two tall, without legs. */
@@ -131,41 +133,16 @@ class Thing {
         return even >= rows * 0.75 && right(top) - left(top) <= widest - 4 && right(bottom - 1) - left(bottom - 1) <= widest - 2;
     }
 
-    /** Turns the outline around its middle, like a pot on a wheel. */
-    private void round() {
-        int top = first(), bottom = last(), a0 = w, b0 = 0;
-        for (int y = top; y < bottom; y++) { if (left(y) < 0) continue; a0 = Math.min(a0, left(y)); b0 = Math.max(b0, right(y)); }
-        int middle = (a0 + b0) / 2, reach = (b0 - a0 + 1) / 2, centre = Math.max(reach, bottom - reach), above = 0;
-        for (int y = top; y < bottom; ) {
-            int r = radius(y, middle), y1 = y + 1;
-            while (y1 < bottom && radius(y1, middle) == r) y1++;
-            int cut = r < 4 ? 0 : Math.max(1, Math.round(r * 0.3f)), lo = bottom - y1, hi = bottom - y;
-            for (int k = 0; k < (cut > 0 ? 2 : 1); k++) {
-                int rx = k == 0 ? r : r - cut, rz = k == 0 ? r - cut : r;
-                for (int x = Math.max(0, middle - rx); x < Math.min(w, middle + rx); ) {
-                    int x1 = Math.min(Math.min(w, middle + rx), (x / 16 + 1) * 16);
-                    upright("south", x, x1, centre + rz, centre + rz, lo, hi, bottom, x, x1);
-                    upright("north", x, x1, Math.max(0, centre - rz), Math.max(0, centre - rz), lo, hi, bottom, x1, x);
-                    if (r > above) for (int z = Math.max(0, centre - rz); z < centre + rz; ) {
-                        int z1 = Math.min(centre + rz, (z / 16 + 1) * 16);
-                        quad("up", x, x1, hi, hi, z, z1, x, y, x1, Math.min(y + 2, (y / 16 + 1) * 16));
-                        z = z1;
-                    }
-                    x = x1;
-                }
-                for (int z = Math.max(0, centre - rz); z < centre + rz; ) {
-                    int u = Math.max(0, Math.min(w - 1, middle + z - centre)), z1 = Math.min(Math.min(centre + rz, (z / 16 + 1) * 16), z + (u / 16 + 1) * 16 - u), u1 = Math.min(w, u + z1 - z);
-                    if (u1 <= u) u1 = u + 1;
-                    upright("west", Math.max(0, middle - rx), Math.max(0, middle - rx), z, z1, lo, hi, bottom, u, u1);
-                    upright("east", Math.min(w, middle + rx), Math.min(w, middle + rx), z, z1, lo, hi, bottom, u1, u);
-                    z = z1;
-                }
-            }
-            above = r;
-            y = y1;
-        }
+    /** A rock: no dark outline, and nothing in its upper corners. */
+    boolean isBoulder(boolean inside) {
+        if (inside || w > 64 || h > 32 || Pixels.green(px) * 3 > Pixels.solid(px)) return false;
+        int top = first(), bottom = last(), ink = 0, n = 0, widest = 0;
+        for (int c : px) if (c != 0) { n++; if (Pixels.isInk(c)) ink++; }
+        for (int y = top; y < bottom; y++) if (left(y) >= 0) widest = Math.max(widest, right(y) - left(y));
+        if (n < 60 || ink * 8 > n || left(top) < 0) return false;
+        int peak = right(top + Math.min(1, bottom - top - 1)) - left(top + Math.min(1, bottom - top - 1));
+        return peak <= widest * 0.72 && bottom - top >= 8;
     }
-    private int radius(int y, int middle) { return left(y) < 0 ? 0 : Math.max(1, Math.max(middle - left(y), right(y) - middle)); }
 
     /** Plants, statues and lamps: narrow, taller than wide and without straight sides. */
     boolean isSlim() { return wide == 1 ? slim() : true; }
@@ -210,6 +187,7 @@ class Thing {
      * The row where every column of pixels meets the floor, or -1. Where the outline suddenly jumps up, as beside a
      * table leg, that part floats: it meets the floor as far down as the leg next to it does.
      */
+    private int[] rim;
     private int[] bases() {
         int[] low = new int[w], base = new int[w];
         for (int x = 0; x < w; x++) {
@@ -227,6 +205,16 @@ class Thing {
             for (int x = w - 1; x >= 0; x--) right[x] = Math.max(low[x], x < w - 1 ? right[x + 1] : 0);
             for (int x = 0; x < w; x++) if (low[x] >= 0) base[x] = Math.max(base[x], Math.min(left[x], right[x]));
         }
+        // A narrow rim at the very side is just the rounded edge of a solid thing.
+        int l = 0, r = w - 1;
+        while (l < w && low[l] < 0) l++;
+        while (r >= 0 && low[r] < 0) r--;
+        for (int s = 0; s < 2; s++) {
+            int from = s == 0 ? l : r, step = s == 0 ? 1 : -1, n = 0;
+            while (from + n * step >= 0 && from + n * step < w && base[from + n * step] > low[from + n * step] + 2) n++;
+            if (n > 0 && n <= 5) for (int k = 0; k < n; k++) low[from + k * step] = base[from + k * step];
+        }
+        rim = low;
         // Nothing meets the floor further down than the lowest point of the whole object.
         int bottom = last();
         for (int x = 0; x < w; x++) base[x] = Math.min(base[x], bottom);
@@ -247,8 +235,8 @@ class Thing {
 
     Map<Spot, Piece> pieces() {
         begin();
-        if (form == Form.STAND) stand();
-        else if (form == Form.ROUND) round();
+        if (form == Form.THIN) stand();
+        else if (form == Form.STAND || form == Form.ROUND) inflate();
         else if (form == Form.BOX) solid();
         return finish();
     }
@@ -304,7 +292,7 @@ class Thing {
                     if (drawn(x, y)) { start = y; empty = 0; }
                     else if (++empty >= (outside[y * w + x] ? 8 : 16) && bottom - start > f + 2) break;
                 }
-                int under = lowest ? Math.min(f - 1, end - bottom) : 0, z0 = Math.min(start + f, end - 3);
+                int under = lowest && rim[x] < end ? Math.min(f - 1, end - bottom) : 0, z0 = Math.min(start + f, end - 3);
                 for (int z = Math.max(0, z0); z < end; z++) { full[z * w + x] = true; foot[z * w + x] = end; gap[z * w + x] = under; }
                 end = Math.max(0, Math.min(start, z0));
             }
@@ -348,6 +336,89 @@ class Thing {
         }
     }
     private boolean open(boolean[] full, int x, int z) { return x < 0 || x >= w || !full[z * w + x]; }
+
+    /**
+     * Plants, statues, balls and rocks: every row of the picture is as deep as it is wide, so the thing is round from
+     * every side. Seen from the front it still is the picture.
+     */
+    private void inflate() {
+        int bottom = last(), widest = 0;
+        boolean row = wide > 1 && columnsSlim(); // several plants beside each other
+        double[] half = new double[w * h];
+        for (int y = first(); y < bottom; y++) for (int x = 0; x < w; ) {
+            if (!drawn(x, y)) { x++; continue; }
+            int end = x;
+            // Small gaps, as between leaves, do not make it thinner.
+            for (int k = x; k < (row ? (x / 16 + 1) * 16 : w) && k - end <= 2; k++) if (drawn(k, y)) end = k + 1;
+            double r = (end - x) / 2.0, c = x + r;
+            for (int k = x; k < end; k++) half[y * w + k] = Math.sqrt(Math.max(0, r * r - (k + 0.5 - c) * (k + 0.5 - c)));
+            widest = Math.max(widest, end - x);
+            x = end;
+        }
+        // Not wider than the ground it stands on.
+        double room = Math.min(h / 2.0, Math.max(4, bottom / 2.0)), scale = Math.min(Pixels.green(px) * 3 > Pixels.solid(px) ? 0.75 : 1, room / Math.max(1, widest / 2.0));
+        int middle = (int) Math.round(Math.max(Math.min(widest / 2.0 * scale, room), bottom - widest / 2.0 * scale));
+        int[] deep = new int[w * h];
+        for (int i = 0; i < deep.length; i++) if (px[i] != 0) deep[i] = Math.max(1, Math.min(Math.min(middle, h - middle), (int) Math.round(half[i] * scale / 1.5) * 3 / 2));
+        boolean[] done = new boolean[w * h];
+        for (int y = 0; y < bottom; y++) for (int x = 0; x < w; x++) {
+            int d = deep[y * w + x];
+            if (d == 0) continue;
+            int lo = bottom - y - 1, hi = bottom - y;
+            if (!done[y * w + x]) {
+                int x1 = x + 1, y1 = y + 1;
+                while (x1 < w && x1 % 16 != 0 && deep[y * w + x1] == d && !done[y * w + x1]) x1++;
+                grow:
+                for (; y1 < bottom && y1 % 16 != 0; y1++) for (int i = x; i < x1; i++) if (deep[y1 * w + i] != d || done[y1 * w + i]) break grow;
+                for (int b = y; b < y1; b++) Arrays.fill(done, b * w + x, b * w + x1, true);
+                upright("south", x, x1, middle + d, middle + d, bottom - y1, hi, bottom, x, x1);
+                upright("north", x, x1, middle - d, middle - d, bottom - y1, hi, bottom, x1, x);
+            }
+            for (int s = -1; s <= 1; s += 2) {
+                int beside = x + s < 0 || x + s >= w ? 0 : deep[y * w + x + s];
+                if (beside < d) ring(s < 0 ? "west" : "east", s < 0 ? x : x + 1, middle, beside, d, lo, hi, bottom, inner(x, y, -s, 0));
+                int over = y + s < 0 || y + s >= h ? 0 : deep[(y + s) * w + x];
+                if (over >= d || s > 0 && lo == 0) continue;
+                if (x % 16 != 0 && deep[y * w + x - 1] == d && deep[(y + s) * w + x - 1 < 0 ? 0 : Math.max(0, Math.min(h - 1, y + s)) * w + x - 1] == over && y + s >= 0 && y + s < h) continue;
+                int x1 = x + 1;
+                while (x1 < w && x1 % 16 != 0 && deep[y * w + x1] == d && (y + s < 0 || y + s >= h ? 0 : deep[(y + s) * w + x1]) == over) x1++;
+                int t = s < 0 ? hi : lo;
+                slab(s < 0 ? "up" : "down", x, x1, t, middle + over, middle + d, y);
+                slab(s < 0 ? "up" : "down", x, x1, t, middle - d, middle - over, y);
+            }
+        }
+    }
+    /** The first pixel inwards that is not part of the dark outline, for surfaces that face away from the viewer. */
+    private int inner(int x, int y, int dx, int dy) {
+        for (int k = 0; k <= 3; k++) {
+            int a = x + dx * k, b = y + dy * k;
+            if (!drawn(a, b)) break;
+            if (light(px[b * w + a]) >= 100) return dx != 0 ? a : b;
+        }
+        return dx != 0 ? x : y;
+    }
+    /** The part of a side that sticks out further than its neighbour, in front and behind. */
+    private void ring(String face, int x, int middle, int from, int to, int lo, int hi, int bottom, int u) {
+        for (int s = -1; s <= 1; s += 2) {
+            int a = s < 0 ? middle - to : middle + from, b = s < 0 ? middle - from : middle + to;
+            for (int z = a; z < b; ) {
+                int end = Math.min(b, (z / 16 + 1) * 16);
+                upright(face, x, x, z, end, lo, hi, bottom, u, u + 1);
+                z = end;
+            }
+        }
+    }
+    private void slab(String face, int x0, int x1, int t, int z0, int z1, int y) {
+        for (int z = z0; z < z1; ) {
+            int end = Math.min(z1, (z / 16 + 1) * 16);
+            if (face.equals("up")) { int v = inner(x0, y, 0, 1); quad("up", x0, x1, t, t, z, end, x0, v, x1, v + 1); }
+            else {
+                int ty = y >> 4, tx = x0 >> 4;
+                if (tiles[ty * wide + tx] != null) emit("down", x0, x1, t, t, z, end, tx, z >> 4, t >> 4, new int[] {x0 & 15, y & 15, (x1 - 1 & 15) + 1, (y & 15) + 1}, picture(ty * wide + tx));
+            }
+            z = end;
+        }
+    }
 
     /** A flat picture with some thickness, standing on the lowest row. */
     private void stand() {

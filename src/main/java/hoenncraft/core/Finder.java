@@ -26,7 +26,7 @@ final class Finder {
     private final Map<String, Map<Thing.Spot, Piece>> buildings = new HashMap<>();
     /** The model of a building, made once for all the places where it stands. */
     Map<Thing.Spot, Piece> raise(Building b, int over) {
-        return buildings.computeIfAbsent(b.name + over + ' ' + b.eave + b.flat, k -> {
+        return buildings.computeIfAbsent(b.name + over + ' ' + b.eave + b.flat + b.openings(), k -> {
             try {
                 return b.raise();
             } catch (RuntimeException e) {
@@ -72,7 +72,9 @@ final class Finder {
         }
         if (both < 2) return false;
         // The part you can walk behind always belongs to what stands below it.
-        if (down && !building && m.walkable(ax, az) && !m.walkable(ax, az + 1)) return true;
+        if (down && !building && m.walkable(ax, az) && !m.walkable(ax, az + 1) && !m.stoodOn(ax, az)) return true;
+        // The foot of a desk or a shelf on the floor in front of it.
+        if (down && !building && !m.walkable(ax, az) && m.stoodOn(ax, az + 1) && m.isFoot(ax, az + 1)) return true;
         int ka = m.tileKey(ax, az), kb = down ? m.tileKey(ax, az + 1) : m.tileKey(ax + 1, az);
         int n = pairs.getOrDefault(pair(ka, kb, down), 0), na = seen.getOrDefault((long) ka << 2 | (down ? 2 : 0), 1), nb = seen.getOrDefault((long) kb << 2 | (down ? 3 : 1), 1);
         double pa = (double) n / Math.max(1, na), pb = (double) n / Math.max(1, nb);
@@ -96,7 +98,7 @@ final class Finder {
 
     /** Mostly the same colours in both, as in two tiles of one roof. */
     private static boolean alike(int[] a, int[] b) { return shared(a, b) >= 0.7 && shared(b, a) >= 0.7; }
-    private static double shared(int[] a, int[] b) {
+    static double shared(int[] a, int[] b) {
         Set<Integer> colours = new HashSet<>();
         for (int c : b) if (c != 0) colours.add(c);
         int n = 0, in = 0;
@@ -145,7 +147,12 @@ final class Finder {
             low |= Behaviour.isLow(b);
             sign |= !m.inside() && m.text[i] != null;
         }
-        if (onlyWall || onlyAbove) return; // pictures and windows stay part of the wall
+        if (onlyWall) return; // pictures and windows stay part of the wall
+        if (onlyAbove) {
+            // Chairs and cushions: small, and complete by themselves. Rugs and patterns on the floor are bigger.
+            for (int i : cells) if (!m.stoodOn(i % m.width, i / m.width)) return;
+            if (cells.size() > 2 || x1 > x0) return;
+        }
         int wide = x1 - x0 + 1, deep = z1 - z0 + 1;
         int[][] tiles = new int[wide * deep][];
         for (int i : cells) tiles[(i / m.width - z0) * wide + i % m.width - x0] = content[i];
@@ -159,7 +166,8 @@ final class Finder {
         if (model == null) {
             try {
                 t.measure(wall * 16, tall || t.isUpright(), low);
-                if (sign && cells.size() <= 2 || !tall && wall == 0 && t.isSlim() && t.columnsSlim()) t.form = Thing.Form.STAND;
+                if (sign && cells.size() <= 2) t.form = Thing.Form.THIN;
+                else if (t.isBoulder(m.inside()) || !tall && wall == 0 && t.isSlim() && t.columnsSlim()) t.form = Thing.Form.STAND;
                 else if (!tall && !low && wall == 0 && t.isRound()) t.form = Thing.Form.ROUND;
                 rules.apply(t);
                 model = t.pieces();
@@ -172,7 +180,7 @@ final class Finder {
             if (known != null) { known.form = t.form; known.front = t.front; }
             models.put(key, model);
         }
-        for (int i : cells) m.thing[i] = known != null ? known : t;
+        for (int i : cells) { m.thing[i] = known != null ? known : t; if (m.walkable(i % m.width, i / m.width) && m.stoodOn(i % m.width, i / m.width)) m.raised[i] = true; }
         int ox = x0, oz = z0;
         model.forEach((spot, piece) -> {
             int i = m.index(ox + spot.x(), oz + spot.z());

@@ -11,12 +11,15 @@ import java.util.Map;
 
 /**
  * Corrections made by looking at the numbered pictures. Each line is a name and what it should be:
- * flat, wall, stand, round, box 10 (front 10 pixels high), arch, tree, rock, solid. For buildings: house 24 (front wall 24
- * pixels high; up to 6 it counts tiles), then flat or sloping for the roof, then left right top bottom of an upper
- * floor in the picture; front (no roof to be seen); round.
+ * flat, wall, stand, thin, round, box 10 (front 10 pixels high), arch, tree, rock, solid.
+ * For buildings: house 24 flat|sloping (front wall 24 pixels high; up to 6 it counts tiles), front (no roof to be
+ * seen), flat, round, dome, steps 10 6 24 104 (a pyramid: depth and height
+ * of a step, middle, half its width), low (not a building),
+ * floor left top right bottom (an upper floor), mark front|top|slope left top right bottom (part of the picture).
  */
 public final class Rules {
     private final Map<String, String[]> rules = new HashMap<>();
+    private final Map<String, List<String[]>> buildings = new java.util.LinkedHashMap<>();
 
     public Rules(List<String> extra) {
         try (InputStream in = Rules.class.getResourceAsStream("/hoenncraft/shapes.txt")) {
@@ -29,7 +32,10 @@ public final class Rules {
 
     private void add(String line) {
         String[] words = line.replaceAll("#.*", "").trim().split("\\s+");
-        if (words.length >= 2) rules.put(words[0].toUpperCase(java.util.Locale.ROOT), words);
+        if (words.length < 2) return;
+        words[0] = words[0].toUpperCase(java.util.Locale.ROOT);
+        if (words[0].startsWith("@") || List.of("house", "front", "mark", "floor", "dome", "steps").contains(words[1])) buildings.computeIfAbsent(words[0], k -> new java.util.ArrayList<>()).add(words);
+        else rules.put(words[0], words);
     }
     private static int number(String[] rule, int otherwise) {
         try { return rule.length > 2 ? Integer.parseInt(rule[2]) : otherwise; } catch (NumberFormatException e) { return otherwise; }
@@ -42,30 +48,52 @@ public final class Rules {
             case "flat" -> t.form = Thing.Form.FLAT;
             case "wall" -> t.form = Thing.Form.WALL;
             case "round" -> t.form = Thing.Form.ROUND;
+            case "thin" -> t.form = Thing.Form.THIN;
             case "stand" -> t.form = Thing.Form.STAND;
             case "arch" -> { t.form = Thing.Form.BOX; t.arch = true; t.measure(0, true, false); }
             case "box" -> { t.form = Thing.Form.BOX; t.front = Math.max(1, Math.min(t.h - 1, number(r, t.front))); }
             default -> { }
         }
     }
+    /**
+     * Rules for buildings go by the name of the whole picture, or by @ and the name of one tile in it. The second kind
+     * also works where a building is partly hidden, and its positions count from the corner of that tile.
+     */
     void correct(Building b) {
-        String[] r = rules.get(b.title);
-        if (r == null) return;
+        for (Map.Entry<String, List<String[]>> e : buildings.entrySet()) {
+            boolean tile = e.getKey().startsWith("@");
+            int[] at = tile ? b.find(e.getKey().substring(1)) : e.getKey().equals(b.title) || e.getKey().equals(b.name) ? new int[2] : null;
+            if (at != null) for (String[] r : e.getValue()) try {
+                shape(b, r, at[0], at[1]);
+            } catch (NumberFormatException | ArrayIndexOutOfBoundsException wrong) {
+                // A typing mistake in the player's own file is simply left out.
+            }
+        }
+    }
+    private static void shape(Building b, String[] r, int x, int y) {
         switch (r[1]) {
             case "round" -> b.rounded = true;
+            case "dome" -> b.rounded = b.dome = true;
+            case "flat" -> { b.rounded = false; b.correct(b.wallHeight(), true); b.floors.clear(); }
             case "front" -> { b.rounded = false; b.correct(0, true); }
+            case "steps" -> b.steps(Integer.parseInt(r[2]), Integer.parseInt(r[3]), x + Integer.parseInt(r[4]), Integer.parseInt(r[5]));
             case "house" -> {
-                int high = number(r, b.wallHeight());
+                int high = Integer.parseInt(r[2]);
                 b.rounded = false;
                 b.correct(high <= 6 ? high * 16 : high, r.length > 3 ? r[3].equals("flat") : b.flat);
-                if (r.length > 7) try {
-                    b.addFloor(Integer.parseInt(r[4]), Integer.parseInt(r[5]), Integer.parseInt(r[6]), Integer.parseInt(r[7]));
-                } catch (NumberFormatException e) {
-                    // A typing mistake in the player's own file just means no extra floor.
-                }
             }
+            case "floor" -> b.addFloor(x + Integer.parseInt(r[2]), x + Integer.parseInt(r[4]), y + Integer.parseInt(r[3]), y + Integer.parseInt(r[5]));
+            case "mark" -> b.mark(List.of("front", "top", "slope").indexOf(r[2]) + 1, x + Integer.parseInt(r[3]), y + Integer.parseInt(r[4]), x + Integer.parseInt(r[5]), y + Integer.parseInt(r[6]));
             default -> { }
         }
+    }
+    /** Flower beds and fountains are big enough to be taken for buildings. */
+    boolean isLow(GameMap m, List<Integer> cells) {
+        for (int i : cells) {
+            List<String[]> r = buildings.get("@" + Thing.name(m.cutout(m.id[i]), 16));
+            if (r != null && r.get(0)[1].equals("low")) return true;
+        }
+        return false;
     }
     GameMap.Kind kind(String tile, GameMap.Kind guess) {
         String[] r = rules.get(tile);

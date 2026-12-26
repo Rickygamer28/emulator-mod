@@ -77,5 +77,31 @@ public final class Sheet {
         world.blockedTiles.forEach((name, tile) -> entries.add(new Entry(tile.picture(), 16, 16, name, tile.kind().name(), -1)));
         write(folder, "tiles", entries);
     }
+    /**
+     * Flat pictures of the maps as the game shows them, for comparing with what was built: the map, only the parts
+     * drawn over the player, and one pixel per tile with its number, behaviour, height and whether it is blocked.
+     */
+    public static void maps(World world, Path folder) throws IOException {
+        Files.createDirectories(folder);
+        java.util.Set<Integer> layouts = new java.util.HashSet<>();
+        for (GameMap m : world.maps) {
+            if (!layouts.add(m.layout) || m.width * m.depth > 20000) continue;
+            int w = m.width * 16;
+            int[] flat = new int[w * m.depth * 16], over = new int[flat.length], cells = new int[m.width * m.depth];
+            for (int i = 0; i < cells.length; i++) {
+                int[] a = m.picture(m.id[i]), b = m.overhead(m.id[i]);
+                for (int p = 0; p < 256; p++) {
+                    int at = (i / m.width * 16 + (p >> 4)) * w + i % m.width * 16 + (p & 15);
+                    flat[at] = a[p];
+                    over[at] = b[p];
+                }
+                cells[i] = 0xFF000000 | (m.id[i] >> 8 | (m.blocked[i] ? 4 : 0) | m.elevation[i] << 4) << 16 | (m.id[i] & 255) << 8 | m.behaviour[i];
+            }
+            String name = m.group + "-" + m.num + "-" + m.type;
+            Files.write(folder.resolve(name + ".png"), Art.png(flat, w, m.depth * 16));
+            Files.write(folder.resolve(name + "-over.png"), Art.png(over, w, m.depth * 16));
+            Files.write(folder.resolve(name + "-cells.png"), Art.png(cells, m.width, m.depth));
+        }
+    }
     private static int bottom(int[] px, int w) { for (int i = px.length - 1; i >= 0; i--) if (px[i] != 0) return i / w + 1; return 0; }
 }

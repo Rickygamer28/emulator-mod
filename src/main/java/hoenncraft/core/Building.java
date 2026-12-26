@@ -19,7 +19,7 @@ final class Building extends Thing {
     private int[] roof;
     /** The last row of roof; everything below is the front wall. -1 when it is all wall. */
     int eave;
-    boolean flat, rounded;
+    boolean flat, rounded, dome;
     final List<Floor> floors = new ArrayList<>();
     /** The name of the picture without the part that hangs over open ground. */
     final String title;
@@ -37,14 +37,70 @@ final class Building extends Thing {
 
     /** A front wall this many pixels high (0 for all of it), with a flat or a sloping roof. */
     void correct(int front, boolean flat) {
+        int bottom = mainRow();
         int before = eave;
-        eave = front <= 0 || front >= last() - first() - 1 ? -1 : last() - 1 - front;
+        eave = front <= 0 || front >= bottom - first() - 1 ? -1 : bottom - 1 - front;
         if (eave != before) floors.clear();
         this.flat = flat;
     }
     /** An upper floor that is hard to see in the picture. */
     void addFloor(int left, int right, int top, int bottom) { floors.add(new Floor(left, right, top + overhang, bottom + overhang)); }
-    int wallHeight() { return eave < 0 ? last() - first() : last() - 1 - eave; }
+    /** Where a tile with this name lies in the picture, or null. */
+    int[] find(String tile) {
+        for (int i = 0; i < tiles.length; i++) if (tiles[i] != null && name(tiles[i], 16).equals(tile)) return new int[] {i % wide * 16, i / wide * 16 - overhang};
+        return null;
+    }
+    int wallHeight() { return eave < 0 ? mainRow() - first() : mainRow() - 1 - eave; }
+
+    /** The row where most of the front meets the ground. A sign or a porch may reach further down. */
+    private int mainRow() {
+        int[] rows = new int[h + 1];
+        for (int x = 0; x < w; x++) for (int y = h - 1; y >= 0; y--) if (drawn(x, y)) { rows[y + 1]++; break; }
+        int best = 0;
+        for (int y = 1; y <= h; y++) if (rows[y] >= rows[best]) best = y;
+        return best == 0 ? h : best;
+    }
+
+    /** What stands behind the building shows in the corners of its top tiles; this takes those colours out. */
+    static void trim(int[][] parts, int wide, java.util.Set<Integer> behind) {
+        if (behind.isEmpty()) return;
+        int deep = parts.length / wide, w = wide * 16, h = deep * 16;
+        for (int x = 0; x < w; x++) for (int y = 0; y < h; y++) {
+            int[] p = parts[(y >> 4) * wide + (x >> 4)];
+            int i = (y & 15) * 16 + (x & 15);
+            if (p == null || p[i] == 0) continue;
+            if (!behind.contains(p[i])) break;
+            p[i] = 0;
+        }
+    }
+
+    /** Cells you can walk into, under the building. */
+    private boolean[] openings;
+    void open(boolean[] cells) { openings = cells; }
+    int openings() { return Arrays.hashCode(openings); }
+    private boolean isOpen(int x, int z) { return openings != null && z >= 0 && z < h && openings[(z >> 4) * wide + (x >> 4)]; }
+    /** How high the entrance at this column of pixels is, or 0. */
+    private int[] gate;
+
+    /** A pyramid: steps this deep and high, around this column, reaching this far to each side. */
+    private int stepDeep, stepHigh, centre, spread;
+    void steps(int deep, int high, int centre, int spread) {
+        rounded = true;
+        floors.clear();
+        stepDeep = Math.max(2, deep);
+        stepHigh = high;
+        this.centre = centre;
+        this.spread = Math.max(8, spread);
+    }
+
+    /** Parts of the picture that were marked by hand: 1 front, 2 flat top, 3 sloping. */
+    private byte[] marked;
+    void mark(int what, int left, int top, int right, int bottom) {
+        if (marked == null) marked = new byte[w * h];
+        for (int y = Math.max(0, top + overhang); y < Math.min(h, bottom + overhang); y++) for (int x = Math.max(0, left); x < Math.min(w, right); x++) marked[y * w + x] = (byte) what;
+        rounded = false;
+    }
+    private int mark(int x, int y) { return marked == null ? 0 : marked[y * w + x]; }
 
     // ---- reading the picture ----
 
@@ -66,7 +122,7 @@ final class Building extends Thing {
     }
 
     private void study() {
-        int top = first(), bottom = last(), left = w, right = 0;
+        int top = first(), bottom = mainRow(), left = w, right = 0;
         for (int x = 0; x < w; x++) for (int y = top; y < bottom; y++) if (drawn(x, y)) { left = Math.min(left, x); right = Math.max(right, x + 1); }
         int across = right - left;
         List<Line> lines = lines(top, bottom);
@@ -96,6 +152,7 @@ final class Building extends Thing {
                 floors.add(new Floor(l, r, high.y + 1, low.y + 1));
             }
             flat = framed(left, right, top) || plainRoof(top);
+            if (flat) floors.clear();
         }
     }
 
@@ -177,16 +234,15 @@ final class Building extends Thing {
         topRow = new int[w];
         eaves = new int[w];
         int bottom = last();
-        int[] rows = new int[h + 1];
         for (int x = 0; x < w; x++) {
             topRow[x] = -1;
             groundRow[x] = -1;
             for (int y = 0; y < h; y++) if (drawn(x, y)) { if (topRow[x] < 0) topRow[x] = y; groundRow[x] = y + 1; }
-            if (groundRow[x] > 0) rows[groundRow[x]]++;
             eaves[x] = eave;
         }
-        base = 0;
-        for (int y = 1; y <= h; y++) if (rows[y] > rows[base]) base = y;
+        base = mainRow();
+        gate = new int[w];
+        for (int x = 0; x < w; x++) if (groundRow[x] > 0 && groundRow[x] < base && isOpen(x, base - 1)) { gate[x] = base - groundRow[x]; groundRow[x] = base; }
         // The very edge of a roof sticks out over the wall. It gets a wall of its own, so nothing floats.
         for (int x = 0; x < w; x++) if (groundRow[x] > 0 && groundRow[x] < base && groundRow[x] <= Math.max(eave + 3, base - 20) && tiles[(base - 1 >> 4) * wide + (x >> 4)] != null) groundRow[x] = base;
         // A porch that sticks out has its own, lower roof edge.
@@ -202,6 +258,7 @@ final class Building extends Thing {
     }
 
     private boolean isWall(int x, int y) {
+        if (mark(x, y) != 0) return mark(x, y) == 1;
         if (y > eave) return true;
         for (Floor f : floors) if (x >= f.left && x < f.right && y >= f.top && y < f.bottom) return true;
         return false;
@@ -225,10 +282,16 @@ final class Building extends Thing {
             rises.add(up);
             if (groundRow[x] < 0) continue;
             int ground = groundRow[x], out = ground - base, bevel = out < 0 && out >= -16 ? -out : 0, back = Math.max(0, Math.min(base - 4, backOf(x) + bevel));
-            int z = Math.min(ground, base), start = z, tall = 0, slope = 0, lowest = z;
+            int z = Math.min(ground, base), start = z, tall = 0, slope = 0, lowest = z, under = -1;
             List<Integer> profile = new ArrayList<>();
             for (int y = z - 1; y >= topRow[x]; y--) {
-                if (isWall(x, y) || z <= back || !flat && slope++ % 3 == 0) { climb(up, z, tall++, y); continue; }
+                if (isWall(x, y) || z <= back || (mark(x, y) == 3 || !flat && mark(x, y) == 0) && slope++ % 3 == 0) {
+                    // Something standing on the roof, such as a mast: it is not as deep as the building.
+                    if (mark(x, y) != 1 || z == start) under = -1; else if (under < 0) under = tall;
+                    climb(up, z, tall++, y);
+                    continue;
+                }
+                under = -1;
                 z--;
                 height[z * w + x] = tall;
                 cover[z * w + x] = y;
@@ -236,10 +299,11 @@ final class Building extends Thing {
                 lowest = z;
             }
             int left = lowest - back, depth = profile.size();
-            if (flat && depth > 0 && left > 0) stretch(x, start, back, tall);
+            if (flat && marked == null && depth > 0 && left > 0) stretch(x, start, back, tall);
             // All front and no roof: a flat top the full depth. Otherwise the back mirrors the front.
             else for (int k = 0; k < left; k++) {
-                int at = depth == 0 ? tall : profile.get(Math.max(0, Math.min(depth - 1, (int) ((left - k - 0.5) * depth / left))));
+                int at = depth == 0 || flat ? tall : profile.get(Math.max(0, Math.min(depth - 1, (int) ((left - k - 0.5) * depth / left))));
+                if (under >= 0 && k >= 14) at = under;
                 height[(lowest - 1 - k) * w + x] = Math.max(1, at);
                 cover[(lowest - 1 - k) * w + x] = -1;
             }
@@ -257,6 +321,7 @@ final class Building extends Thing {
             }
         }
         clear();
+        gates();
         tops();
         fronts(rises);
         sides();
@@ -288,10 +353,11 @@ final class Building extends Thing {
      * that is r wide to each side says how high the building is at that distance from the middle.
      */
     private void turn(List<List<Rise>> rises) {
-        double reach = w / 2.0, deep = Math.min(reach, (base - overhang) / 2.0), middle = base - deep, r = reach;
+        double reach = stepDeep > 0 ? spread : w / 2.0, deep = Math.min(reach, (base - overhang) / 2.0), middle = base - deep, r = reach;
         double[] high = new double[(int) reach + 2];
         int top = first();
-        Arrays.fill(high, Math.min(28, middle)); // the doors need something upright to stand in
+        // The doors need something upright to stand in.
+        Arrays.fill(high, Math.min(dome ? 12 : 28, middle));
         for (int y = base - 24; y >= top; y--) {
             int a = edgeLeft(y), b = edgeRight(y);
             if (a >= 0) r = Math.min(r, Math.max(1, (b - a) / 2.0));
@@ -300,9 +366,13 @@ final class Building extends Thing {
         }
         for (int z = overhang; z < base; z++) for (int x = 0; x < w; x++) {
             if (tiles[(z >> 4) * wide + (x >> 4)] == null) continue;
-            double dx = Math.abs(x + 0.5 - reach), dz = Math.abs(z + 0.5 - middle) * reach / deep, d = Math.max(Math.max(dx, dz), (dx + dz) / 1.4142);
+            double dx = Math.abs(x + 0.5 - (stepDeep > 0 ? centre : reach)), dz = Math.abs(z + 0.5 - middle) * reach / deep, d = Math.max(Math.max(dx, dz), stepDeep > 0 ? 0 : (dx + dz) / 1.4142);
             if (d > reach) continue;
-            int t = height[z * w + x] = (int) high[(int) d], seen = z + 0.5 < middle ? (int) (2 * middle) - 1 - z : z;
+            int t = (int) high[(int) d];
+            if (stepDeep > 0) t = stepHigh * (1 + (int) ((reach - d) / stepDeep));
+            if (dome && dx < 17 && z > middle) t = Math.max(t, 28);
+            height[z * w + x] = t;
+            int seen = z + 0.5 < middle ? (int) (2 * middle) - 1 - z : z;
             cover[z * w + x] = seen - t >= top ? seen - t : top;
         }
         for (int x = 0; x < w; x++) {
@@ -322,7 +392,7 @@ final class Building extends Thing {
     }
     /** Nothing stands on tiles that are not part of the building. */
     private void clear() {
-        for (int z = 0; z < h; z++) for (int x = 0; x < w; x++) if (z < overhang || tiles[(z >> 4) * wide + (x >> 4)] == null) height[z * w + x] = 0;
+        for (int z = 0; z < h; z++) for (int x = 0; x < w; x++) if (z < overhang || tiles[(z >> 4) * wide + (x >> 4)] == null && !isOpen(x, z)) height[z * w + x] = 0;
     }
 
     private static void climb(List<Rise> up, int z, int t, int y) {
@@ -368,6 +438,9 @@ final class Building extends Thing {
             int y = z - tall;
             boolean far = z - back < plainFrom - topRow[x];
             height[z * w + x] = tall;
+            int dark = 0;
+            if (!far && y < plainFrom) for (int a = x & ~15; a < (x | 15) + 1; a++) for (int b = plainFrom; b < plainFrom + plainRows; b++) if (light(px[b * w + a]) < 125) dark++;
+            if (dark * 10 > plainRows * 16 * 4) { cover[z * w + x] = -1; continue; } // something stands there
             cover[z * w + x] = far ? topRow[x] + z - back : y >= plainFrom && y <= eave ? y : plainFrom + Math.floorMod(y - plainFrom, plainRows);
         }
     }
@@ -469,10 +542,10 @@ final class Building extends Thing {
 
     private void fronts(List<List<Rise>> rises) {
         for (int x = 0; x < w; x++) for (Rise r : rises.get(x)) {
-            if (x % 16 != 0 && rises.get(x - 1).contains(r)) continue;
+            if (x % 16 != 0 && rises.get(x - 1).contains(r) && gate[x - 1] == gate[x]) continue;
             int x1 = x + 1;
-            while (x1 < w && x1 % 16 != 0 && rises.get(x1).contains(r)) x1++;
-            for (int t = r.from; t < r.to; ) {
+            while (x1 < w && x1 % 16 != 0 && rises.get(x1).contains(r) && gate[x1] == gate[x]) x1++;
+            for (int t = r.z == base ? Math.max(r.from, gate[x]) : r.from; t < r.to; ) {
                 int y = r.row + r.to - 1 - t, end = t + 1;
                 while (end < r.to && end % 16 != 0 && (r.row + r.to - end) % 16 != 0) end++;
                 int low = r.row + r.to - end;
@@ -482,6 +555,31 @@ final class Building extends Thing {
             }
         }
     }
+
+    /** The inside of an entrance: its back, its two sides and its ceiling. */
+    private void gates() {
+        for (int x = 0; x < w; x++) {
+            if (gate[x] == 0) continue;
+            int back = base - 1;
+            while (back >= 0 && isOpen(x, back)) back--;
+            back++;
+            int x1 = x + 1;
+            while (x1 < w && x1 % 16 != 0 && gate[x1] == gate[x]) x1++;
+            if (x % 16 == 0 || gate[x - 1] != gate[x]) {
+                stack("south", x, x1, 0, gate[x], back, back, null);
+                for (int z = back; z < base; z = (z / 16 + 1) * 16)
+                    emit("down", x, x1, gate[x], gate[x], z, Math.min(base, (z / 16 + 1) * 16), x >> 4, z >> 4, gate[x] >> 4, new int[] {0, 0, 16, 16}, shade());
+            }
+            for (int d = -1; d <= 1; d += 2) {
+                int beside = x + d < 0 || x + d >= w ? 0 : gate[x + d];
+                if (beside >= gate[x]) continue;
+                for (int z = back; z < base; z = (z / 16 + 1) * 16)
+                    stack(d < 0 ? "east" : "west", d < 0 ? x : x + 1, d < 0 ? x : x + 1, beside, gate[x], z, Math.min(base, (z / 16 + 1) * 16), null);
+            }
+        }
+    }
+    private int[] shade;
+    private int[] shade() { return shade == null ? shade = Pixels.flat(0x4A4A5A) : shade; }
 
     /** Everything the game never shows: left, right, back, and the sides of upper floors. */
     private void sides() {

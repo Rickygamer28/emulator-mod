@@ -260,8 +260,15 @@ public final class World {
                 }
             }
             default -> {
-                c[top] = ground(m, id, sx, sz);
-                if (m.index(lx, lz) >= 0) pieces(c, m, m.index(lx, lz), sx, sz, top, Art.Family.OVER, false);
+                c[top] = ground(m, m.index(lx, lz) >= 0 && m.bare[m.index(lx, lz)] ? m.plain()
+                    : m.index(lx, lz) >= 0 && m.raised[m.index(lx, lz)] ? m.floorUnder(lx, lz) : id, sx, sz);
+                if (m.index(lx, lz) < 0) return;
+                pieces(c, m, m.index(lx, lz), sx, sz, top, Art.Family.OVER, false);
+                House above = m.canopy[m.index(lx, lz)];
+                if (corner && above != null) for (int level = 0; level < 24 && top + 1 + level * 2 < HEIGHT; level++) {
+                    Piece piece = above.pieces.get(new Thing.Spot(lx - above.x, lz - above.z, level));
+                    if (piece != null) c[top + 1 + level * 2] = art.block(Art.Family.OVER, piece);
+                }
             }
         }
     }
@@ -282,7 +289,7 @@ public final class World {
             return;
         }
         boolean flat = m.thing[i] != null && m.thing[i].form == Thing.Form.FLAT;
-        c[top] = ground(m, flat ? m.id[i] : m.thing[i] == null ? m.id[i] : m.floorUnder(x, z), sx, sz);
+        c[top] = ground(m, flat ? m.id[i] : m.thing[i] == null && (!m.inside() || Pixels.black(m.picture(m.id[i])) < 40) ? m.id[i] : m.floorUnder(x, z), sx, sz);
         pieces(c, m, i, sx, sz, top, Art.Family.OBJECT, false);
         barrier(c, top + 1, top + 2);
     }
@@ -314,7 +321,7 @@ public final class World {
     /** The back wall of a room: its two rows of tiles stand on top of each other. */
     private void wall(String[] c, GameMap m, int x, int z, int sx, int sz, int top) {
         boolean two = m.isWall(x, 1);
-        int[] low = m.picture(m.wallId(x, two ? 1 : 0)), high = m.picture(m.wallId(x, 0));
+        int[] low = Pixels.unblack(m.picture(m.wallId(x, two ? 1 : 0))), high = Pixels.unblack(m.picture(m.wallId(x, 0)));
         int[] cap = Pixels.flat(high[8]);
         c[top] = ground(m, m.plain(), sx, sz);
         for (int y = 0; y < (two ? 4 : 2); y++) {
@@ -390,11 +397,11 @@ public final class World {
         int top = GROUND + h.floor, tx = x - h.x, tz = z - h.z, high = Math.max(2, h.model.blocks(tx * 2 + sx, tz * 2 + sz));
         foundation(c, top);
         c[top] = ground(m, m.plain(), sx, sz);
-        if (sx == 0 && sz == 0) for (int level = 0; level < 12; level++) {
+        if (sx == 0 && sz == 0) for (int level = 0; level < 24; level++) {
             Piece piece = h.pieces.get(new Thing.Spot(tx, tz, level));
             if (piece == null) continue;
             String b = art.block(Art.Family.BUILDING, piece);
-            c[top + 1 + level * 2] = b == null ? "stone" : b;
+            if (top + 1 + level * 2 < HEIGHT) c[top + 1 + level * 2] = b == null ? "stone" : b;
         }
         barrier(c, top + 1, Math.min(HEIGHT - 1, top + high));
     }

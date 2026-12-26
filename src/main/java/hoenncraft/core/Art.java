@@ -24,7 +24,7 @@ public final class Art {
         /** Part of an object that hangs over open floor. */ OVER(12),
         /** Upright pixel model you can walk through. */ GRASS(2),
         /** Narrow trees. */ MODEL(4),
-        /** Part of a building. */ BUILDING(36);
+        /** Part of a building. */ BUILDING(48);
 
         public final int blocks;
         Family(int blocks) { this.blocks = blocks; }

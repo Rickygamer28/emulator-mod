@@ -52,6 +52,16 @@ final class Pixels {
     static boolean close(int a, int b, int by) {
         return Math.abs((a >> 16 & 255) - (b >> 16 & 255)) + Math.abs((a >> 8 & 255) - (b >> 8 & 255)) + Math.abs((a & 255) - (b & 255)) <= by;
     }
+    static boolean isBlack(int c) { return c != 0 && (c & 0xF8F8F8) == 0; }
+    static int black(int[] px) { int n = 0; for (int c : px) if (isBlack(c)) n++; return n; }
+    /** The nearest colour instead of the black outside of a room. */
+    static int[] unblack(int[] px) {
+        if (black(px) == 0 || black(px) > 240) return px;
+        int[] out = px.clone();
+        for (int i = 0; i < 256; i++) if (isBlack(out[i])) out[i] = 0;
+        return fill(out);
+    }
+
     /** One single colour, like the black outside of a room. */
     static boolean blank(int[] px) {
         int same = 0;

@@ -51,8 +51,8 @@ public final class GameMap {
     private final Rules rules;
     private final int[] plainWall = {-1, -1};
     final String[] text;
-    private final boolean[] blocked;
-    private final int[] elevation;
+    final boolean[] blocked;
+    final int[] elevation;
 
     GameMap(Rom rom, Tiles tiles, Rules rules, int group, int num, int header) {
         this.rules = rules;
@@ -79,6 +79,9 @@ public final class GameMap {
         text = new String[n];
         blocked = new boolean[n];
         elevation = new int[n];
+        bare = new boolean[n];
+        raised = new boolean[n];
+        canopy = new House[n];
         for (int i = 0; i < n; i++) {
             int cell = rom.u16(grid + i * 2), id = this.id[i] = cell & 0x3FF;
             blocked[i] = (cell & 0x0C00) != 0;
@@ -87,6 +90,7 @@ public final class GameMap {
             behaviour[i] = tiles.behaviour(primary, secondary, id);
             colour[i] = tiles.colour(primary, secondary, id);
             kind[i] = classify(behaviour[i], colour[i], blocked[i]);
+            if (inside() && blocked[i] && Pixels.black(picture(id)) >= 250) kind[i] = Kind.VOID; // outside of the room
         }
         for (int i = 0; i < 4; i++) {
             int id = rom.u16(border + i * 2) & 0x3FF;
@@ -183,12 +187,50 @@ public final class GameMap {
             return Pixels.solid(px) < 12 ? null : px;
         }
         if (walkable(x, z)) {
+            int[] on = onFloor(x, z);
+            if (on != null) return on;
             int[] over = overhead(id[i]);
             return Pixels.solid(over) < 4 || !isLoose(x, z + 1) && !isLoose(x, z + 2) ? null : over;
         }
         if (!isLoose(x, z)) return null;
         int[] px = cutout(id[i]);
+        if (inside() && Pixels.black(px) >= 40) {
+            px = px.clone();
+            for (int p = 0; p < 256; p++) if (Pixels.isBlack(px[p])) px[p] = 0;
+        }
         return Pixels.solid(px) < (isWetCell(x, z) ? 5 : 20) || Pixels.blank(picture(id[i])) ? null : px;
+    }
+
+    /** Cells you can walk on where something nevertheless stands up from the floor. */
+    final boolean[] raised;
+    private final Map<Integer, int[]> onFloor = new HashMap<>();
+
+    boolean stoodOn(int x, int z) { return walkable(x, z) && onFloor(x, z) != null; }
+    /** Does this cell only show the lower edge of what stands behind it? */
+    boolean isFoot(int x, int z) {
+        int[] px = onFloor(x, z);
+        if (px == null) return false;
+        int touch = 0, low = 0;
+        for (int i = 0; i < 16; i++) { if (px[i] != 0) touch++; for (int y = 13; y < 16; y++) if (px[y * 16 + i] != 0) low++; }
+        return touch >= 2 && low <= 4;
+    }
+    /** What stands on a cell that you can walk on: the foot of a desk against the wall, a chair or a cushion. */
+    int[] onFloor(int x, int z) {
+        int i = index(x, z);
+        if (!inside() || i < 0 || !walkable(x, z) || isWarpCell(x, z) || Pixels.solid(overhead(id[i])) > 0) return null;
+        int[] px = onFloor.computeIfAbsent(id[i], t -> {
+            int[] p = cutout(t);
+            int n = Pixels.solid(p), ink = Pixels.ink(p);
+            return n < 10 || ink < 5 || ink > 170 || n > 250 ? new int[0] : p;
+        });
+        if (px.length == 0) return null;
+        int behind = index(x, z - 1), touch = 0, low = 0;
+        for (int k = 0; k < 16; k++) { if (px[k] != 0) touch++; for (int y = 13; y < 16; y++) if (px[y * 16 + k] != 0) low++; }
+        if (behind >= 0 && blocked[behind] && touch >= 2 && low <= 4) return px;
+        // By itself: outlined, and not running on into the next cell.
+        int[] side = new int[4]; // left and right are 2 and 3
+        for (int k = 0; k < 16; k++) { if (px[k] != 0) side[0]++; if (px[240 + k] != 0) side[1]++; if (px[k * 16] != 0) side[2]++; if (px[k * 16 + 15] != 0) side[3]++; }
+        return Pixels.ink(px) >= 14 && Pixels.solid(px) >= 40 && side[2] <= 13 && side[3] <= 13 ? px : null;
     }
 
     /** Something that stands on the floor by itself, as opposed to cliffs, trees, walls and buildings. */
@@ -203,7 +245,7 @@ public final class GameMap {
     int floorUnder(int x, int z) {
         for (int r = 1; r <= 3; r++) for (int[] d : new int[][] {{0, 1}, {-1, 0}, {1, 0}, {0, -1}}) {
             int nx = x + d[0] * r, nz = z + d[1] * r;
-            if (walkable(nx, nz) && !isWarpCell(nx, nz) && Pixels.solid(overhead(id[index(nx, nz)])) == 0) return id[index(nx, nz)];
+            if (walkable(nx, nz) && !isWarpCell(nx, nz) && !stoodOn(nx, nz) && Pixels.solid(overhead(id[index(nx, nz)])) == 0) return id[index(nx, nz)];
         }
         return plain;
     }
@@ -263,6 +305,7 @@ public final class GameMap {
     private static int level(int elevation) { return elevation <= 3 ? 0 : (elevation - 3) * 2; }
 
     private void computeHeights() {
+        if (inside()) return; // rooms have one floor; the numbers there only say what passes under what
         for (int z = 0; z < depth; z++) for (int x = 0; x < width; x++) {
             int i = z * width + x;
             if (kind[i] == Kind.WATER || kind[i] == Kind.SHALLOW || kind[i] == Kind.VOID) continue;
@@ -317,9 +360,12 @@ public final class GameMap {
         water = seas.entrySet().stream().max(Map.Entry.<Integer, Integer>comparingByValue()
             .thenComparing(Map.Entry.comparingByKey())).map(Map.Entry::getKey).orElse(-1);
         // Something seen only once or twice may well be a doormat or a doorway rather than ground.
-        count.forEach((tile, n) -> { if (n > 2 || tile == plain) tiles.collectGround(primary, secondary, tile, groundTiles); });
+        count.forEach((tile, n) -> { if ((n > 2 && !(inside() && outlined(tile)) || tile == plain)) tiles.collectGround(primary, secondary, tile, groundTiles); });
         if (!inside()) for (int c : picture(plain)) plainColours.add(c);
     }
+
+    /** A floor tile with something drawn on it, rather than just floor. */
+    private boolean outlined(int tile) { int ink = Pixels.ink(picture(tile)); return ink >= 6 && ink <= 150; }
 
     int plain() { return plain; }
     /** Answers worked out before, so big maps load quickly. */
@@ -379,12 +425,22 @@ public final class GameMap {
             int above = index(w.x, w.z - 1);
             if (above >= 0 && house[above] != null) { house[start] = house[above]; height[start] = height[above]; kind[start] = Kind.HOUSE; continue; } // a second door
             List<Integer> cells = flood(finder, w.x, w.z);
-            // The wall right above the door always belongs, even if it has little in common with it.
-            if (cells.size() < 3 && above >= 0 && isMass(above)) {
-                List<Integer> more = flood(finder, w.x, w.z - 1);
-                if (!more.contains(start)) more.add(start);
-                cells = more;
+            // The walls around the door always belong, even if they have little in common with it.
+            if (cells.size() < 6) {
+                Set<Integer> all = new java.util.LinkedHashSet<>(cells);
+                for (int[] d : new int[][] {{0, -1}, {-1, 0}, {1, 0}}) {
+                    int j = index(w.x + d[0], w.z + d[1]);
+                    if (j >= 0 && !all.contains(j) && isMass(j) && house[j] == null && Pixels.ink(cutout(id[j])) > 0) all.addAll(flood(finder, w.x + d[0], w.z + d[1]));
+                }
+                cells = new ArrayList<>(all);
+                fill(cells);
             }
+            stack(finder, cells);
+            dropEdges(cells, start);
+            int inked = 0;
+            for (int i : cells) if (Pixels.ink(cutout(id[i])) > 0) inked++;
+            // A door in bare rock is a cave, not a house.
+            if (!underground() && (cells.size() < 3 || inked * 3 < cells.size())) continue;
             build(finder, cells, w.x, w.z, height[start]);
         }
         if (underground()) return;
@@ -393,7 +449,12 @@ public final class GameMap {
             List<Integer> cells = flood(finder, s % width, s / width);
             int x0 = width, x1 = 0, z0 = depth, z1 = 0;
             for (int i : cells) { x0 = Math.min(x0, i % width); x1 = Math.max(x1, i % width); z0 = Math.min(z0, i / width); z1 = Math.max(z1, i / width); }
-            int area = (x1 - x0 + 1) * (z1 - z0 + 1);
+            int area = (x1 - x0 + 1) * (z1 - z0 + 1), inked = 0;
+            for (int i : cells) if (Pixels.ink(cutout(id[i])) >= 8) inked++;
+            if (inked * 10 < cells.size() * 4) continue;
+            long solid = 0;
+            for (int i : cells) solid += Pixels.solid(cutout(id[i]));
+            if (solid < area * 256L * 0.8 || rules.isLow(this, cells)) continue; // boats, fountains and flower beds are objects
             if (x1 - x0 >= 2 && z1 - z0 >= 2 && cells.size() * 10 >= area * 7) build(finder, cells, s % width, z1, height[s]);
         }
     }
@@ -411,16 +472,51 @@ public final class GameMap {
             }
             int bottom = maxZ(cells), wide = maxX - minX + 1, over = 0;
             // The top of a roof is often drawn over the ground behind the building, where you can walk.
+            Set<Integer> behind = new HashSet<>();
+            for (int i : cells) for (int d : new int[] {-1, 1, -width}) {
+                int j = i + d;
+                if (j >= 0 && j < kind.length && !cells.contains(j) && (kind[j] == Kind.TREE || isMass(j)) && Pixels.ink(cutout(id[j])) == 0) for (int c : picture(id[j])) behind.add(c);
+            }
+            List<int[]> hanging = new ArrayList<>();
             for (; over < 3 && minZ - over > 0; over++) {
-                int most = 0;
-                for (int x = minX; x <= maxX; x++) most = Math.max(most, Pixels.solid(overheadAt(x, minZ - over - 1)));
+                int most = 0, z = minZ - over - 1;
+                int[] row = new int[wide];
+                for (int x = minX; x <= maxX; x++) {
+                    int below = index(x, z + 1);
+                    row[x - minX] = 0;
+                    if (over == 0 && !cells.contains(below) || over > 0 && hanging.get(over - 1)[x - minX] == 0) continue;
+                    int[] part = Pixels.solid(overheadAt(x, z)) > 0 ? overheadAt(x, z) : cutout(id[index(x, z)]);
+                    int solid = Pixels.solid(part);
+                    if (solid < 3 || text[index(x, z)] != null || house[index(x, z)] != null) continue;
+                    if (part != overheadAt(x, z) && Finder.shared(part, cutout(id[below])) < 0.5) continue;
+                    row[x - minX] = part == overheadAt(x, z) ? 1 : 2;
+                    most = Math.max(most, solid);
+                }
                 if (most < 24) break;
+                hanging.add(row);
             }
             int top = minZ - over, rows = bottom - top + 1;
             int[][] parts = new int[wide * rows][];
-            for (int i : cells) parts[(i / width - top) * wide + i % width - minX] = cutout(id[i]);
-            for (int z = top; z < minZ; z++) for (int x = minX; x <= maxX; x++) if (Pixels.solid(overheadAt(x, z)) > 0) parts[(z - top) * wide + x - minX] = overheadAt(x, z);
+            for (int i : cells) parts[(i / width - top) * wide + i % width - minX] = cutout(id[i]).clone();
+            for (int z = top; z < minZ; z++) for (int x = minX; x <= maxX; x++) {
+                int how = hanging.get(minZ - 1 - z)[x - minX];
+                if (how == 0) continue;
+                parts[(z - top) * wide + x - minX] = (how == 1 ? overheadAt(x, z) : cutout(id[index(x, z)])).clone();
+                if (how == 2) bare[index(x, z)] = true;
+            }
+            Building.trim(parts, wide, behind);
+            // Entrances you can walk into: the building carries on above them.
+            boolean[] open = new boolean[wide * rows];
+            for (int z = minZ + 1; z <= bottom; z++) for (int x = minX; x <= maxX; x++) {
+                if (cells.contains(index(x, z)) || !walkable(x, z)) continue;
+                int l = 1, r = 1;
+                while (l <= 4 && x - l >= minX && !cells.contains(index(x - l, z))) l++;
+                while (r <= 4 && x + r <= maxX && !cells.contains(index(x + r, z))) r++;
+                boolean up = cells.contains(index(x, z - 1)) || open[(z - 1 - top) * wide + x - minX];
+                open[(z - top) * wide + x - minX] = up && l + r <= 4 && cells.contains(index(x - l, z)) && cells.contains(index(x + r, z));
+            }
             Building model = new Building(wide, rows, parts, over * 16);
+            model.open(open);
             rules.correct(model);
             House built = new House(floor, minX, top, over, model, finder.raise(model, over));
             for (int i : cells) {
@@ -428,6 +524,7 @@ public final class GameMap {
                 height[i] = floor;
                 kind[i] = Kind.HOUSE;
             }
+            for (int i = 0; i < open.length; i++) if (open[i]) canopy[index(minX + i % wide, top + i / wide)] = built;
     }
 
     private int maxZ(List<Integer> cells) { int z = 0; for (int i : cells) z = Math.max(z, i / width); return z; }
@@ -446,24 +543,108 @@ public final class GameMap {
             for (int[] d : new int[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
                 int nx = x + d[0], nz = z + d[1], j = index(nx, nz);
                 if (j < 0 || seen[j] || Math.abs(nx - startX) > 12 || Math.abs(nz - startZ) > 14 || !isMass(j) || house[j] != null) continue;
-                // A letterbox beside the house: it has text and nothing above it.
-                if (text[j] != null && !isMass(index(nx, nz - 1))) continue;
+                // Signs and letterboxes stand by themselves; a shop's lettering has wall on both sides.
+                if (text[j] != null && !isDoor(nx, nz) && (!isMass(index(nx - 1, nz)) || !isMass(index(nx + 1, nz)))) continue;
                 int a = d[0] + d[1] > 0 ? i : j, b = a == i ? j : i;
                 if (!finder.together(this, cutout(id[a]), cutout(id[b]), a % width, a / width, d[1] != 0, true)) continue;
                 seen[j] = true;
                 queue.add(j);
             }
         }
-        // Windows and pillars that look different from everything around them, yet have the building on every side.
-        for (int pass = 0; pass < 2; pass++) for (int i : cells.toArray(new Integer[0])) {
-            int j = i + 1;
-            if (i % width == width - 1 || seen[j] || !isMass(j) || house[j] != null || text[j] != null) continue;
-            int x = j % width, right = 0;
-            for (int k = 1; k <= 3 && x + k < width && right == 0; k++) if (seen[j + k]) right = k;
-            if (right > 0 && j >= width && seen[j - width]) { seen[j] = true; cells.add(j); }
-        }
+        fill(cells);
+        if (!underground()) trimCliffs(cells, start);
+        fill(cells);
         return cells;
     }
+
+    /** A roof that has nothing in common with the wall below it, yet is exactly as wide and lies right on top. */
+    private void stack(Finder finder, List<Integer> cells) {
+        if (cells.size() < 4 || underground()) return;
+        int[] b = bounds(cells);
+        int above = index((b[0] + b[2]) / 2, b[1] - 1);
+        if (above < 0 || b[2] - b[0] < 2 || !isMass(above) || house[above] != null || text[above] != null) return;
+        List<Integer> more = flood(finder, above % width, above / width);
+        int[] c = bounds(more);
+        if (more.isEmpty() || Math.abs(c[0] - b[0]) > 1 || Math.abs(c[2] - b[2]) > 1 || c[3] != b[1] - 1) return;
+        for (int i : more) if (!cells.contains(i)) cells.add(i);
+    }
+    /** Left, top, right and bottom. */
+    private int[] bounds(List<Integer> cells) {
+        int[] b = {width, depth, -1, -1};
+        for (int i : cells) { b[0] = Math.min(b[0], i % width); b[1] = Math.min(b[1], i / width); b[2] = Math.max(b[2], i % width); b[3] = Math.max(b[3], i / width); }
+        return b;
+    }
+    /** Garden walls and railings that touch the side of a building are not part of it. */
+    private void dropEdges(List<Integer> cells, int start) {
+        for (boolean more = true; more && cells.size() > 6; ) {
+            more = false;
+            int[] b = bounds(cells);
+            for (int x : new int[] {b[0], b[2]}) {
+                int solid = 0;
+                boolean door = false;
+                for (int i : cells) if (i % width == x) { solid += Pixels.solid(cutout(id[i])); door |= i == start; }
+                if (door || solid >= (b[3] - b[1] + 1) * 256 * 0.45) continue;
+                cells.removeIf(i -> i % width == x);
+                more = true;
+                break;
+            }
+        }
+    }
+
+    /** Cliffs have no dark outline, so only what lies between outlined parts and on top of them is building. */
+    private void trimCliffs(List<Integer> cells, int start) {
+        Set<Integer> all = new HashSet<>(cells);
+        Set<Integer> inked = new HashSet<>();
+        for (int i : cells) if (i == start || Pixels.ink(cutout(id[i])) > 0) inked.add(i);
+        if (inked.size() < 3) return;
+        List<Integer> kept = new ArrayList<>();
+        for (int i : cells) if (inked.contains(i) || meets(all, inked, i, -1) && meets(all, inked, i, 1) && meets(all, inked, i, width)) kept.add(i);
+        // What is still connected to where we began.
+        Set<Integer> left = new HashSet<>(kept);
+        ArrayDeque<Integer> queue = new ArrayDeque<>();
+        queue.add(start);
+        left.remove(start);
+        cells.clear();
+        while (!queue.isEmpty()) {
+            int i = queue.poll();
+            cells.add(i);
+            for (int d : new int[] {1, -1, width, -width}) if ((Math.abs(d) != 1 || (i + d) / width == i / width) && left.remove(i + d)) queue.add(i + d);
+        }
+    }
+    private boolean meets(Set<Integer> all, Set<Integer> inked, int i, int step) {
+        for (int j = i + step; j >= 0 && j < kind.length && all.contains(j) && (step == width || j / width == i / width); j += step) if (inked.contains(j)) return true;
+        return false;
+    }
+
+    /** Windows, vents and pieces of roof that look different from everything around them, yet clearly belong. */
+    private void fill(List<Integer> cells) {
+        Set<Integer> all = new HashSet<>(cells);
+        for (boolean more = true; more; ) {
+            more = false;
+            for (int i : cells.toArray(new Integer[0])) for (int d : new int[] {1, -1, -width}) {
+                int j = i + d;
+                if (j < 0 || j >= kind.length || all.contains(j) || Math.abs(d) == 1 && j / width != i / width || !isMass(j) && kind[j] != Kind.TREE || house[j] != null || text[j] != null) continue;
+                boolean left = side(all, j, -1), right = side(all, j, 1), up = all.contains(j - width), down = all.contains(j + width);
+                boolean alike = down && Finder.shared(cutout(id[j]), cutout(id[j + width])) >= 0.6;
+                // A greenish roof is easily taken for leaves, but trees never sit inside of a building.
+                if (kind[j] == Kind.TREE && !(alike && (left || right)) && !(left && right && up && down)) continue;
+                if (!(left && right && (up || down)) && !(alike && (left || right))) continue;
+                if (Pixels.ink(cutout(id[j])) == 0 && !(left && right && down)) continue;
+                all.add(j);
+                cells.add(j);
+                more = true;
+            }
+        }
+    }
+    private boolean side(Set<Integer> all, int j, int step) {
+        for (int k = 1; k <= 8; k++) { int i = j + step * k; if (i < 0 || i >= kind.length || i / width != j / width) return false; if (all.contains(i)) return true; }
+        return false;
+    }
+
+    /** Cells that only show the top of a building; the ground there is plain. */
+    final boolean[] bare;
+    /** The building above an entrance. */
+    final House[] canopy;
 
     private boolean isMass(int i) { return i >= 0 && (kind[i] == Kind.ROCK || kind[i] == Kind.SOLID); }
 
@@ -493,6 +674,8 @@ public final class GameMap {
                     queue.add(j);
                 }
             }
+            boolean allWet = !inside();
+            for (int i : cells) allWet &= isWetTile(id[i]) || kind[i] == Kind.SOLID;
             for (int i : cells) {
                 int x = i % width, z = i / width;
                 rise[i] = inside() && z <= 1 ? 2 : 1;
@@ -501,7 +684,7 @@ public final class GameMap {
                     if (kind[i] == Kind.ROCK && j >= 0 && walkable(x + dx, z + dz) && height[j] < height[i]) rise[i] = 0;
                 }
                 // A boulder by itself, rather than a piece of cliff.
-                if (kind[i] == Kind.ROCK && cells.size() <= 2 && (isWetTile(id[i]) || Pixels.solid(cutout(id[i])) < 235)) kind[i] = Kind.SOLID;
+                if (kind[i] == Kind.ROCK && (cells.size() <= 2 || allWet && cells.size() <= 40) && (isWetTile(id[i]) || Pixels.solid(cutout(id[i])) < 235)) kind[i] = Kind.SOLID;
             }
         }
     }

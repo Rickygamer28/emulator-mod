@@ -49,7 +49,7 @@ public final class GameMap {
     /** Where the layout sits in the file: maps with the same number are the same room. */
     final int layout;
     private final Rules rules;
-    private final int[] plainWall = {-1, -1};
+    private final int[][] plainWall = new int[2][];
     final String[] text;
     final boolean[] blocked;
     final int[] elevation;
@@ -84,6 +84,9 @@ public final class GameMap {
         elevation = new int[n];
         bare = new boolean[n];
         raised = new boolean[n];
+        adopted = new boolean[n];
+        middle = new boolean[n];
+        wallFace = new int[n][];
         canopy = new House[n];
         for (int i = 0; i < n; i++) {
             int cell = rom.u16(grid + i * 2), id = this.id[i] = cell & 0x3FF;
@@ -124,6 +127,7 @@ public final class GameMap {
                 if (text[i] != null && (kind[i] == Kind.SOLID || kind[i] == Kind.ROCK || kind[i] == Kind.TREE)) kind[i] = Kind.SIGN;
             }
         }
+        findInnerWalls();
         computeRise();
         findPlainWall();
     }
@@ -168,17 +172,51 @@ public final class GameMap {
     private void findPlainWall() {
         for (int z = 0; z < 2 && z < depth; z++) {
             Map<Integer, Integer> count = new HashMap<>();
-            for (int x = 0; x < width; x++) if (isWall(x, z)) count.merge(id[z * width + x], 1, Integer::sum);
+            List<int[]> all = new ArrayList<>();
+            for (int x = 0; x < width; x++) {
+                if (wallTop(x) > 0 || !isWall(x, z)) continue;
+                count.merge(id[z * width + x], 1, Integer::sum);
+                all.add(picture(id[z * width + x]));
+            }
             int row = z;
             count.entrySet().stream().max(Map.Entry.<Integer, Integer>comparingByValue().thenComparing(Map.Entry.comparingByKey()))
-                .filter(e -> e.getValue() > 1).ifPresent(e -> plainWall[row] = e.getKey());
+                .filter(e -> e.getValue() > 1).ifPresent(e -> plainWall[row] = picture(e.getKey()));
+            // Where every piece of the wall has something on it, a bare one is put together out of the most common colours.
+            if (all.size() < 3 || plainWall[row] != null && !striped(row)) continue;
+            int[] bare = new int[256];
+            int sure = 0;
+            Set<Integer> known = new HashSet<>();
+            if (row > 0 && plainWall[0] != null) for (int c : plainWall[0]) known.add(c);
+            for (int y = 0; y < 16; y++) {
+                Map<Integer, Integer> colours = new HashMap<>();
+                // The colours of the wall higher up count for more than those of whatever stands in front of it.
+                for (int[] px : all) for (int x = 0; x < 16; x++) {
+                    int c = px[y * 16 + x];
+                    colours.merge(c, known.contains(c) && !Pixels.isInk(c) ? 8 : 3, Integer::sum);
+                }
+                Map.Entry<Integer, Integer> most = colours.entrySet().stream().max(Map.Entry.<Integer, Integer>comparingByValue().thenComparing(Map.Entry.comparingByKey())).get();
+                if (most.getValue() >= all.size() * 10) sure++;
+                java.util.Arrays.fill(bare, y * 16, y * 16 + 16, most.getKey());
+            }
+            if (plainWall[row] != null || sure >= 13) plainWall[row] = bare;
         }
+    }
+    /** Is the most common piece of this row a wall in plain stripes, but with a window or a picture on it? */
+    private boolean striped(int row) {
+        int[] px = plainWall[row];
+        int even = 0;
+        for (int y = 0; y < 16; y++) {
+            boolean same = true;
+            for (int x = 1; x < 16; x++) same &= px[y * 16 + x] == px[y * 16];
+            if (same) even++;
+        }
+        return even >= 6 && even < 16;
     }
 
     /** The wall as it looks behind furniture. */
-    int wallId(int x, int z) {
+    int[] wallPicture(int x, int z) {
         int i = index(x, z);
-        return thing[i] != null && thing[i].form != Thing.Form.WALL && plainWall[z] >= 0 ? plainWall[z] : id[i];
+        return thing[i] != null && thing[i].form != Thing.Form.WALL && wallFace[i] != null ? wallFace[i] : picture(id[i]);
     }
 
     /** The pixels at a cell that belong to some object, or null when there is only floor, wall, nature or a building. */
@@ -186,9 +224,10 @@ public final class GameMap {
         int i = index(x, z);
         if (house[i] != null || kind[i] == Kind.VOID || kind[i] == Kind.WATER) return null;
         if (isWall(x, z)) {
-            if (plainWall[z] < 0 || id[i] == plainWall[z]) return null;
-            int[] px = picture(id[i]).clone(), wall = picture(plainWall[z]);
-            for (int p = 0; p < 256; p++) if (px[p] == wall[p]) px[p] = 0;
+            int[] wall = plainWall[wallRow(x, z)];
+            if (wall == null || wallTop(x) > 0 && z < 4) return null;
+            int[] px = picture(id[i]).clone();
+            for (int p = 0; p < 256; p++) if (px[p] == wall[p] || !Pixels.isInk(px[p]) && (p >= 16 && px[p] == wall[p - 16] || p < 240 && px[p] == wall[p + 16])) px[p] = 0;
             return Pixels.solid(px) < 12 ? null : px;
         }
         if (walkable(x, z)) {
@@ -204,6 +243,287 @@ public final class GameMap {
             for (int p = 0; p < 256; p++) if (Pixels.isBlack(px[p])) px[p] = 0;
         }
         return Pixels.solid(px) < (isWetCell(x, z) ? 5 : 20) || Pixels.blank(picture(id[i])) ? null : px;
+    }
+
+    private List<int[]> backdrops;
+    /** How many of them are floor; the rest is wall. */
+    private int floorBackdrops;
+    private final Map<Integer, int[]> cleaned = new HashMap<>();
+    /** Every kind of plain floor and bare wall in this room, shadows included. */
+    private List<int[]> backdrops() {
+        if (backdrops != null) return backdrops;
+        Set<Integer> ids = new java.util.LinkedHashSet<>(), walls = new java.util.LinkedHashSet<>();
+        Map<Integer, Integer> floors = new java.util.TreeMap<>();
+        for (int z = 0; z < depth; z++) {
+            Map<Integer, Integer> row = new java.util.TreeMap<>();
+            for (int x = 0; x < width; x++) {
+                int i = index(x, z);
+                if (walkable(x, z)) { if (!isWarpCell(x, z) && Pixels.solid(overhead(id[i])) == 0 && onFloor(x, z) == null) floors.merge(id[i], 1, Integer::sum); }
+                else if (isWall(x, z)) row.merge(id[i], 1, Integer::sum);
+            }
+            row.forEach((t, n) -> { if (n >= 3 && Pixels.colours(picture(t)) > 1) walls.add(t); });
+        }
+        floors.forEach((t, n) -> { if (n >= 3 || !outlined(t)) ids.add(t); });
+        floorBackdrops = ids.size();
+        walls.removeAll(ids);
+        ids.addAll(walls);
+        backdrops = new ArrayList<>();
+        for (int t : ids) backdrops.add(picture(t));
+        return backdrops;
+    }
+
+    /**
+     * Takes away the floor and the wall that show around an object. Where the game drew them together with the object
+     * they can only be told apart by comparing with the same piece of floor elsewhere in the room.
+     */
+    int[] clean(int metatile, int[] from, boolean nearWall) {
+        if (!inside()) return from;
+        return cleaned.computeIfAbsent(metatile * 2 + (nearWall ? 1 : 0), key -> {
+            int t = metatile;
+            int[] px = from.clone(), full = picture(t);
+            for (int round = 0; round < 3; round++) {
+                boolean[] most = null;
+                int best = 23;
+                List<int[]> all = backdrops();
+                for (int[] back : nearWall ? all : all.subList(0, floorBackdrops)) {
+                    if (back == full) continue;
+                    boolean[] same = Pixels.around(px, full, back);
+                    int n = 0;
+                    for (int i = 0; i < 256; i++) if (same[i] && px[i] != 0) n++;
+                    if (n > best) { best = n; most = same; }
+                }
+                if (most == null) break;
+                for (int i = 0; i < 256; i++) if (most[i]) px[i] = 0;
+            }
+            return Pixels.solid(px) < 12 ? new int[256] : px;
+        });
+    }
+
+    /**
+     * Floor also shows beside objects in shades that occur nowhere else in the room, such as the shadow next to a bed.
+     * So this follows the floor from where you can walk, in the colours that floors have, up to the outline of the object.
+     */
+    void sweep(int[][] content) {
+        if (!inside()) return;
+        Set<Integer> floor = new HashSet<>(), wall = new HashSet<>();
+        List<Integer> floors = new ArrayList<>(), walls = new ArrayList<>();
+        Map<Integer, Integer> kinds = new java.util.TreeMap<>();
+        for (int i = 0; i < content.length; i++) {
+            if (content[i] != null || kind[i] == Kind.VOID) continue;
+            int x = i % width, z = i / width;
+            if (walkable(x, z)) {
+                floors.add(i);
+                if (behaviour[i] == 0 && Pixels.solid(overhead(id[i])) == 0) kinds.merge(id[i], 1, Integer::sum);
+            } else if (isWall(x, z)) {
+                walls.add(i);
+                colours(wall, id[i]);
+            }
+        }
+        // Common pieces of floor first, and then the shaded ones that have most of their colours from these.
+        kinds.forEach((tile, n) -> { if (n >= 3 || tile == plain) colours(floor, tile); });
+        Set<Integer> shades = new HashSet<>();
+        kinds.keySet().forEach(tile -> {
+            int known = outlined(tile) ? -999 : 0;
+            for (int c : picture(tile)) if (floor.contains(c)) known++;
+            if (known >= 40) colours(shades, tile);
+        });
+        floor.addAll(shades);
+        restore(content);
+        holes(content);
+        sweep(content, floors, floor, depth);
+        sweep(content, walls, wall, 3);
+        for (int i = 0; i < content.length; i++) {
+            if (content[i] == null || isWall(i % width, i / width) || Pixels.ink(content[i]) > 0 || Behaviour.isLow(behaviour[i])) continue;
+            int rest = 0, dark = 0;
+            for (int c : content[i]) if (c != 0 && Pixels.dark(c)) dark++;
+            if (dark >= 12) continue;
+            for (int c : content[i]) if (c != 0 && !floor.contains(c) && floor.stream().noneMatch(f -> Pixels.close(c, f, 45))) rest++;
+            if (rest <= 6) content[i] = null;
+        }
+        adopt(content, floor);
+        decorations(content);
+    }
+
+    /**
+     * On the back wall there are pictures and windows, and there is furniture standing in front of it. Furniture
+     * reaches the floor; everything else stays part of the wall.
+     */
+    private void decorations(int[][] content) {
+        int w = width * 16;
+        boolean[] seen = new boolean[width * depth * 256];
+        for (int s = 0; s < seen.length; s++) {
+            int c = s / w / 16 * width + s % w / 16;
+            if (seen[s] || content[c] == null || !isWall(c % width, c / width) || content[c][(s / w & 15) * 16 + (s % w & 15)] == 0) continue;
+            List<Integer> part = new ArrayList<>(List.of(s));
+            seen[s] = true;
+            boolean stands = false, opening = false;
+            int lowest = -999, highest = 999, dark = 0;
+            for (int k = 0; k < part.size(); k++) {
+                int x = part.get(k) % w, y = part.get(k) / w;
+                if (!isWall(x >> 4, y >> 4)) { stands |= y >> 4 > wallTop(x >> 4); continue; }
+                int own = picture(id[(y >> 4) * width + (x >> 4)])[(y & 15) * 16 + (x & 15)];
+                if (Pixels.dark(own)) dark++;
+                opening |= Pixels.isBlack(own) || isWarpCell(x >> 4, wallTop(x >> 4) + 1);
+                int at = (y & 15) + wallRow(x >> 4, y >> 4) * 16 - 32;
+                lowest = Math.max(lowest, at);
+                highest = Math.min(highest, at);
+                for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
+                    int nx = x + dx, ny = y + dy, j = ny * w + nx, i = (ny >> 4) * width + (nx >> 4);
+                    if (dx * dy != 0 || nx < 0 || ny < 0 || nx >= w || ny >= depth * 16 || seen[j] || content[i] == null || content[i][(ny & 15) * 16 + (nx & 15)] == 0) continue;
+                    seen[j] = true;
+                    part.add(j);
+                }
+            }
+            stands |= s / w / 16 < 3 && lowest >= -4 && lowest - highest >= 10 && part.size() >= 90 && dark * 10 >= part.size();
+            stands &= !opening;
+            for (int p : part) {
+                int i = p / w / 16 * width + p % w / 16, q = (p / w & 15) * 16 + (p % w & 15);
+                if (!isWall(i % width, i / width)) continue;
+                if (stands) {
+                    if (wallFace[i] == null) wallFace[i] = picture(id[i]).clone();
+                    wallFace[i][q] = plainWall[wallRow(i % width, i / width)][q];
+                } else {
+                    content[i][q] = 0;
+                }
+            }
+        }
+        for (int i = 0; i < content.length; i++) if (content[i] != null && isWall(i % width, i / width) && Pixels.solid(content[i]) < 6) content[i] = null;
+    }
+    private final int[][] wallFace;
+    /** What has the colour of the wall but is closed in by an outline belongs to the furniture after all. */
+    private void restore(int[][] content) {
+        int w = width * 16, h = depth * 16;
+        boolean[] seen = new boolean[w * h];
+        ArrayDeque<Integer> queue = new ArrayDeque<>();
+        for (int at = 0; at < w * h; at++) {
+            int x = at % w, y = at / w, i = (y >> 4) * width + (x >> 4);
+            if (!isWall(x >> 4, y >> 4) || content[i] != null && (wallRow(x >> 4, y >> 4) != 0 || (y & 15) > 3 || content[i][(y & 15) * 16 + (x & 15)] != 0)) continue;
+            seen[at] = true;
+            queue.add(at);
+        }
+        while (!queue.isEmpty()) {
+            int at = queue.poll(), x = at % w, y = at / w;
+            for (int d = 0; d < 4; d++) {
+                int nx = x + (d == 0 ? 1 : d == 1 ? -1 : 0), ny = y + (d == 2 ? 1 : d == 3 ? -1 : 0), j = ny * w + nx;
+                if (nx < 0 || ny < 0 || nx >= w || ny >= h || seen[j] || !isWall(nx >> 4, ny >> 4)) continue;
+                int[] px = content[(ny >> 4) * width + (nx >> 4)];
+                if (px != null && px[(ny & 15) * 16 + (nx & 15)] != 0) continue;
+                seen[j] = true;
+                queue.add(j);
+            }
+        }
+        for (int at = 0; at < w * h; at++) {
+            int i = (at / w >> 4) * width + (at % w >> 4), p = (at / w & 15) * 16 + (at % w & 15);
+            if (!seen[at] && content[i] != null && isWall(i % width, i / width) && content[i][p] == 0) content[i][p] = picture(id[i])[p];
+        }
+    }
+    /** The middle of a big table can be a single colour, which says nothing by itself. */
+    private void holes(int[][] content) {
+        int[][] was = content.clone();
+        for (int i = 0; i < content.length; i++) {
+            int x = i % width, z = i / width;
+            if (was[i] != null || !isLoose(x, z) || Pixels.black(picture(id[i])) >= 40) continue;
+            int sides = 0;
+            for (int[] d : new int[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) for (int k = 1; k < 8; k++) {
+                int j = index(x + d[0] * k, z + d[1] * k);
+                if (j < 0 || was[j] == null && id[j] != id[i]) break;
+                if (was[j] != null) { sides++; break; }
+            }
+            if (sides == 4) { content[i] = picture(id[i]).clone(); middle[i] = true; }
+        }
+    }
+    private void colours(Set<Integer> into, int tile) { for (int c : picture(tile)) if (!Pixels.isInk(c)) into.add(c); }
+
+    /**
+     * Beds and tables can stick out a little into cells that you can walk on. Without those pixels they would have
+     * no sides, so the cells join in when what is drawn there carries on from the object beside it.
+     */
+    private void adopt(int[][] content, Set<Integer> floor) {
+        for (boolean more = true; more; ) {
+            more = false;
+            for (int i = 0; i < content.length; i++) {
+                int x = i % width, z = i / width;
+                if (content[i] != null || kind[i] == Kind.VOID || !walkable(x, z) || isWarpCell(x, z) || Pixels.solid(overhead(id[i])) > 0 || !outlined(id[i])) continue;
+                int[] px = clean(id[i], picture(id[i]), false).clone();
+                for (int p = 0; p < 256; p++) if (floor.contains(px[p])) px[p] = 0;
+                Pixels.crumbs(px);
+                int n = Pixels.solid(px);
+                if (n < 12 || n > 230) continue;
+                int[] touch = new int[4], drawn = new int[4];
+                for (int k = 0; k < 16; k++) {
+                    int[] mine = {k * 16, k * 16 + 15, k, 240 + k}, theirs = {k * 16 + 15, k * 16, 240 + k, k};
+                    for (int d = 0; d < 4; d++) {
+                        if (px[mine[d]] == 0) continue;
+                        drawn[d]++;
+                        int j = index(x + (d == 0 ? -1 : d == 1 ? 1 : 0), z + (d == 2 ? -1 : d == 3 ? 1 : 0));
+                        if (j >= 0 && content[j] != null && content[j][theirs[d]] != 0 && Pixels.close(content[j][theirs[d]], px[mine[d]], 40)) touch[d]++;
+                    }
+                }
+                boolean joins = false, open = false;
+                for (int d = 0; d < 4; d++) { joins |= touch[d] >= 4 && touch[d] * 10 >= drawn[d] * 4; }
+                // Whatever runs on into plain floor is a pattern on that floor.
+                for (int d = 0; d < 4; d++) {
+                    int j = index(x + (d == 0 ? -1 : d == 1 ? 1 : 0), z + (d == 2 ? -1 : d == 3 ? 1 : 0));
+                    open |= drawn[d] >= 3 && touch[d] == 0 && (j < 0 || content[j] == null && walkable(j % width, j / width) && !outlined(id[j]));
+                }
+                if (!joins || open) continue;
+                content[i] = px;
+                adopted[i] = true;
+                more = true;
+            }
+        }
+    }
+    /** Cells you can walk on that hold the edge of an object beside them. */
+    final boolean[] adopted;
+    /** Cells in the middle of a big, single-coloured top. */
+    final boolean[] middle;
+
+    private void sweep(int[][] content, List<Integer> from, Set<Integer> floor, int rows) {
+        int w = width * 16, h = Math.min(depth, rows) * 16;
+        boolean[] swept = new boolean[width * depth * 256];
+        ArrayDeque<Integer> queue = new ArrayDeque<>();
+        for (int i : from) {
+            int[] px = picture(id[i]);
+            for (int p = 0; p < 256; p++) if ((p < 16 || p > 239 || (p & 15) == 0 || (p & 15) == 15) && floor.contains(px[p])) queue.add((i / width * 16 + (p >> 4)) * w + i % width * 16 + (p & 15));
+        }
+        while (!queue.isEmpty()) {
+            int at = queue.poll(), x = at % w, y = at / w;
+            for (int d = 0; d < 4; d++) {
+                int nx = x + (d == 0 ? 1 : d == 1 ? -1 : 0), ny = y + (d == 2 ? 1 : d == 3 ? -1 : 0), j = ny * w + nx;
+                if (nx < 0 || ny < 0 || nx >= w || ny >= h || swept[j]) continue;
+                int i = (ny >> 4) * width + (nx >> 4);
+                if (content[i] == null || isWall(nx >> 4, ny >> 4) || !floor.contains(picture(id[i])[(ny & 15) * 16 + (nx & 15)])) continue;
+                swept[j] = true;
+                queue.add(j);
+            }
+        }
+        for (int i = 0; i < content.length; i++) {
+            // The top of a counter often has the very colour of the floor.
+            if (content[i] == null || Behaviour.isLow(behaviour[i])) continue;
+            int gone = 0, ink = 0, other = 0;
+            int[] px = content[i].clone();
+            for (int p = 0; p < 256; p++) {
+                int x = p & 15, y = p >> 4, at = (i / width * 16 + y) * w + i % width * 16 + x;
+                if (!swept[at]) continue;
+                if (px[p] != 0) gone++;
+                for (int d = 0; d < 4; d++) {
+                    int nx = x + (d == 0 ? 1 : d == 1 ? -1 : 0), ny = y + (d == 2 ? 1 : d == 3 ? -1 : 0);
+                    if (nx < 0 || ny < 0 || nx > 15 || ny > 15 || swept[at + (nx - x) + (ny - y) * w] || content[i][ny * 16 + nx] == 0) continue;
+                    if (Pixels.dark(content[i][ny * 16 + nx])) ink++; else other++;
+                }
+                px[p] = 0;
+            }
+            if (gone == 0 || other * 3 > ink && other > 6) continue;
+            Pixels.lines(px);
+            Pixels.crumbs(px);
+            // Only outlines left: that was the object itself, in the same colour as the floor.
+            int left = Pixels.solid(px), dark = 0;
+            for (int c : px) if (c != 0 && Pixels.dark(c)) dark++;
+            if (blocked[i] && left >= 12 && gone > left && dark * 10 >= left * 8) continue;
+            // Nor does floor come between two halves of the same pillar.
+            if (left < 12 && blocked[i] && i >= width && i + width < content.length && content[i - width] != null && content[i + width] != null && blocked[i - width] && blocked[i + width]) continue;
+            content[i] = left < 12 ? null : px;
+        }
     }
 
     /** Cells you can walk on where something nevertheless stands up from the floor. */
@@ -248,9 +568,9 @@ public final class GameMap {
 
     /** The floor that continues underneath an object. */
     int floorUnder(int x, int z) {
-        for (int r = 1; r <= 3; r++) for (int[] d : new int[][] {{0, 1}, {-1, 0}, {1, 0}, {0, -1}}) {
+        for (int r = 1; r <= 3; r++) for (int[] d : new int[][] {{-1, 0}, {1, 0}, {0, 1}, {0, -1}}) {
             int nx = x + d[0] * r, nz = z + d[1] * r;
-            if (walkable(nx, nz) && !isWarpCell(nx, nz) && !stoodOn(nx, nz) && Pixels.solid(overhead(id[index(nx, nz)])) == 0) return id[index(nx, nz)];
+            if (walkable(nx, nz) && !adopted[index(nx, nz)] && !isWarpCell(nx, nz) && !stoodOn(nx, nz) && Pixels.solid(overhead(id[index(nx, nz)])) == 0) return id[index(nx, nz)];
         }
         return plain;
     }
@@ -657,7 +977,71 @@ public final class GameMap {
     /** The back wall of a room, drawn upright across its first two rows. */
     boolean isWall(int x, int z) {
         int i = index(x, z);
-        return inside() && i >= 0 && isMass(i) && (z == 0 || z == 1 && isMass(index(x, 0)));
+        return i >= 0 && wallRow(x, z) >= 0;
+    }
+    /** 0 for the upper row of a wall, 1 for the lower one, -1 where there is no wall. */
+    int wallRow(int x, int z) {
+        int i = index(x, z);
+        if (!inside() || i < 0 || !isMass(i)) return -1;
+        int row = z - wallTop(x);
+        if (row == 0 || row == 1 && isMass(index(x, z - 1))) return row;
+        return inner == null ? -1 : inner[i];
+    }
+    /** Walls in the middle of a room, made of the same pieces as the back wall. */
+    private int[] inner;
+    private void findInnerWalls() {
+        if (!inside() || depth < 5) return;
+        int[] common = {-1, -1};
+        for (int r = 0; r < 2; r++) {
+            Map<Integer, Integer> count = new java.util.TreeMap<>();
+            for (int x = 0; x < width; x++) if (wallRow(x, wallTop(x) + r) == r) count.merge(id[(wallTop(x) + r) * width + x], 1, Integer::sum);
+            for (Map.Entry<Integer, Integer> e : count.entrySet()) if (e.getValue() > 1 && (common[r] < 0 || e.getValue() > count.get(common[r]))) common[r] = e.getKey();
+        }
+        if (common[0] < 0 || common[1] < 0 || common[0] == common[1] || Pixels.blank(picture(common[1]))) return;
+        int[] found = new int[width * depth];
+        java.util.Arrays.fill(found, -1);
+        boolean any = false;
+        for (int z = 3; z + 1 < depth; z++) for (int x = 0; x < width; x++) {
+            int i = z * width + x;
+            if (id[i] != common[0] || id[i + width] != common[1] || !isMass(i) || !isMass(i + width)) continue;
+            for (int d = -1; d <= 1; d += 2) for (int k = x; k >= 0 && k < width; k += d) {
+                int j = z * width + k;
+                if (!isMass(j) || !isMass(j + width) || k != x && like(id[j], common[0]) + like(id[j + width], common[1]) < 150) break;
+                found[j] = 0;
+                found[j + width] = 1;
+                any = true;
+            }
+        }
+        if (any) inner = found;
+    }
+    /** A piece of wall with a counter in front of it, perhaps with one row of floor in between. */
+    boolean behindCounter(int x, int z) {
+        if (!isWall(x, z) || isWall(x, z + 1)) return false;
+        for (int k = 1; k <= 2; k++) for (int d = -4; d <= 4; d++) {
+            int i = index(x + d, z + k);
+            if (i < 0 || !Behaviour.isLow(behaviour[i]) || walkable(x + d - 1, z + k) && walkable(x + d + 1, z + k)) continue;
+            boolean joined = true;
+            for (int e = Math.min(0, d); e <= Math.max(0, d); e++) joined &= !walkable(x + e, z + k) && content(x + e, z + k) != null;
+            if (joined) return true;
+        }
+        return false;
+    }
+    private int like(int tile, int other) {
+        int[] a = picture(tile), b = picture(other);
+        int n = 0;
+        for (int p = 0; p < 256; p++) if (a[p] == b[p]) n++;
+        return n;
+    }
+    private int[] wallTops;
+    /** The row where the back wall begins: some rooms have a part that lies one row further to the front. */
+    int wallTop(int x) {
+        if (wallTops == null) {
+            int[] tops = new int[width];
+            for (int i = 0; inside() && depth > 3 && i < width; i++)
+                if ((kind[i] == Kind.VOID || isMass(i)) && Pixels.black(picture(id[i])) >= 150 && isMass(i + width) && Pixels.black(picture(id[i + width])) < 40) tops[i] = 1;
+            wallTops = tops;
+        }
+        return wallTops[x];
     }
     /** Rise 0 means level with higher ground beside it, like the edge of a cliff seen from above. */
     private void computeRise() {
@@ -684,7 +1068,7 @@ public final class GameMap {
             for (int i : cells) allWet &= isWetTile(id[i]) || kind[i] == Kind.SOLID;
             for (int i : cells) {
                 int x = i % width, z = i / width;
-                rise[i] = inside() && z <= 1 ? 2 : 1;
+                rise[i] = isWall(x, z) ? 2 : 1;
                 for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) {
                     int j = index(x + dx, z + dz);
                     if (kind[i] == Kind.ROCK && j >= 0 && walkable(x + dx, z + dz) && height[j] < height[i]) rise[i] = 0;

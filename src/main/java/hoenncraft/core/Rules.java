@@ -45,7 +45,7 @@ public final class Rules {
         String[] r = rules.get(t.name);
         // Walls come in many lengths and corners, and are recognised by one tile at their foot, as are boats.
         for (int x = 0; r == null && t.deep > 1 && x < t.wide; x++) {
-            int[] foot = t.tiles[(t.deep - 1) * t.wide + x];
+            int[] foot = t.raw[(t.deep - 1) * t.wide + x];
             List<String[]> known = foot == null ? null : buildings.get("@" + Thing.name(foot, 16));
             if (known != null && List.of("box", "stand", "thin").contains(known.get(0)[1])) r = known.get(0);
         }

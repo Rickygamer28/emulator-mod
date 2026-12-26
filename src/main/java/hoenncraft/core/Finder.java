@@ -73,14 +73,19 @@ final class Finder {
         if (both < 2) return false;
         // The part you can walk behind always belongs to what stands below it.
         if (down && !building && m.walkable(ax, az) && !m.walkable(ax, az + 1) && !m.stoodOn(ax, az)) return true;
+        // What stands on the wall behind a counter is not part of the counter.
+        if (down && !building && m.behindCounter(ax, az)) return false;
         // The foot of a desk or a shelf on the floor in front of it.
         if (down && !building && !m.walkable(ax, az) && m.stoodOn(ax, az + 1) && m.isFoot(ax, az + 1)) return true;
+        // A chair in front of a desk is a thing of its own.
+        if (down && !building && !m.walkable(ax, az) && m.stoodOn(ax, az + 1) && m.behaviour[m.index(ax, az)] != Behaviour.TELEVISION && !m.adopted[m.index(ax, az + 1)]) return false;
         int ka = m.tileKey(ax, az), kb = down ? m.tileKey(ax, az + 1) : m.tileKey(ax + 1, az);
         int n = pairs.getOrDefault(pair(ka, kb, down), 0), na = seen.getOrDefault((long) ka << 2 | (down ? 2 : 0), 1), nb = seen.getOrDefault((long) kb << 2 | (down ? 3 : 1), 1);
         double pa = (double) n / Math.max(1, na), pb = (double) n / Math.max(1, nb);
         if (n >= 3 && pa >= 0.9 && pb >= 0.9) return true;
+        if (!building && n == 2 && pa == 1 && pb == 1 && both >= 12 && same + line >= both * 0.6) return true;
         // One narrow thing with its own outline on both sides that simply carries on.
-        if (!building && down && line >= 2 && same >= 8 && ink(a[240]) && ink(a[255]) && ink(b[0]) && ink(b[15])) return true;
+        if (!building && down && line >= 2 && same >= 8 && edge(a, 240) < 12 && ink(a[240]) && ink(a[255]) && ink(b[0]) && ink(b[15])) return true;
         if (ka != kb && na >= 4 && nb >= 4 && pa < 0.35 && pb < 0.35) return false;
         // A bed or a desk in front of an inner wall: the wall ends in a dark line and carries on to the side.
         if (!building && down && m.inside() && edge(a, 240) >= 14 && ax + 1 < m.width && ax > 0
@@ -113,8 +118,13 @@ final class Finder {
     }
 
     private void find(GameMap m) {
-        int[][] content = new int[m.width * m.depth][];
-        for (int i = 0; i < content.length; i++) content[i] = m.content(i % m.width, i / m.width);
+        int[][] raw = new int[m.width * m.depth][], content = new int[raw.length][];
+        for (int i = 0; i < content.length; i++) {
+            raw[i] = m.content(i % m.width, i / m.width);
+            content[i] = raw[i] == null || Behaviour.isLow(m.behaviour[i]) || m.isWall(i % m.width, i / m.width) || m.walkable(i % m.width, i / m.width) && !m.stoodOn(i % m.width, i / m.width) ? raw[i] : m.clean(m.id[i], raw[i], i / m.width < 3);
+            if (content[i] != null && Pixels.solid(content[i]) == 0) content[i] = null;
+        }
+        m.sweep(content);
         boolean[] done = new boolean[content.length];
         for (int s = 0; s < content.length; s++) {
             if (content[s] == null || done[s]) continue;
@@ -130,7 +140,7 @@ final class Finder {
                 if (z + 1 < m.depth) link(m, content, done, queue, i, i + m.width, i, true);
                 if (z > 0) link(m, content, done, queue, i - m.width, i, i, true);
             }
-            place(m, content, cells);
+            place(m, content, raw, cells);
         }
     }
 
@@ -141,30 +151,34 @@ final class Finder {
         queue.add(other);
     }
 
-    private void place(GameMap m, int[][] content, List<Integer> cells) {
+    private void place(GameMap m, int[][] content, int[][] raw, List<Integer> cells) {
         int x0 = 9999, z0 = 9999, x1 = 0, z1 = 0;
-        boolean onlyWall = true, onlyAbove = true, tall = false, low = false, sign = false;
+        boolean onlyWall = true, onlyAbove = true, tall = false, low = false, sign = false, set = false;
         for (int i : cells) {
             int x = i % m.width, z = i / m.width, b = m.behaviour[i];
             x0 = Math.min(x0, x); z0 = Math.min(z0, z); x1 = Math.max(x1, x); z1 = Math.max(z1, z);
             onlyWall &= m.isWall(x, z);
             onlyAbove &= m.walkable(x, z);
             tall |= Behaviour.isTall(b);
-            low |= Behaviour.isLow(b);
+            low |= Behaviour.isLow(b) || m.middle[i];
+            set |= b == Behaviour.TELEVISION;
             sign |= !m.inside() && m.text[i] != null;
         }
-        if (onlyWall) return; // pictures and windows stay part of the wall
+        if (onlyWall && z0 >= 3) return;
         if (onlyAbove) {
             // Chairs and cushions: small, and complete by themselves. Rugs and patterns on the floor are bigger.
             for (int i : cells) if (!m.stoodOn(i % m.width, i / m.width)) return;
             if (cells.size() > 2 || x1 > x0) return;
         }
         int wide = x1 - x0 + 1, deep = z1 - z0 + 1;
-        int[][] tiles = new int[wide * deep][];
-        for (int i : cells) tiles[(i / m.width - z0) * wide + i % m.width - x0] = content[i];
+        int[][] tiles = new int[wide * deep][], whole = new int[tiles.length][];
+        for (int i : cells) {
+            tiles[(i / m.width - z0) * wide + i % m.width - x0] = content[i];
+            whole[(i / m.width - z0) * wide + i % m.width - x0] = raw[i] == null ? content[i] : raw[i];
+        }
         int wall = 0;
         while (m.isWall(x0, z0 + wall) || m.isWall(x1, z0 + wall)) wall++;
-        Thing t = new Thing(wide, deep, tiles);
+        Thing t = new Thing(wide, deep, tiles, whole);
         String key = t.name + "/" + wall;
         Thing known = things.get(t.name);
         if (known != null) known.uses++; else { things.put(t.name, t); t.uses = 1; }
@@ -172,11 +186,20 @@ final class Finder {
         if (model == null) {
             try {
                 t.measure(wall * 16, tall || t.isUpright(), low);
+                if (wall == 0 && !tall) {
+                    // With some floor left around it an object can look lower, but never higher than it is.
+                    Thing before = new Thing(wide, deep, whole);
+                    before.measure(0, before.isUpright(), low);
+                    t.front = Math.min(t.front, before.front);
+                }
+                if (onlyAbove) t.front = Math.min(t.front, 7);
                 if (sign && cells.size() <= 2) t.form = Thing.Form.THIN;
-                else if (t.isBigTree() || t.isBoulder(m.inside()) || !tall && wall == 0 && t.isSlim() && t.columnsSlim()) t.form = Thing.Form.STAND;
-                else if (!tall && !low && wall == 0 && t.isRound()) t.form = Thing.Form.ROUND;
-                int standing = m.inside() || m.underground() ? t.innerWall() : 0;
+                else if (t.isBigTree() || !set && t.isBoulder(m.inside()) || !tall && !set && wall == 0 && t.isSlim() && t.columnsSlim()) t.form = Thing.Form.STAND;
+                else if (!tall && !low && !set && wall == 0 && t.isRound()) t.form = Thing.Form.ROUND;
+                int standing = !low && (m.inside() || m.underground()) ? t.innerWall() : 0;
+                if (set) { t.single = true; t.front = Math.max(t.front, t.last() - t.first() - 9); }
                 if (standing > 0) { t.form = Thing.Form.BOX; t.front = standing; }
+                if (onlyWall) { t.form = Thing.Form.WALL; t.ground = (2 - Math.max(0, m.wallRow(x0, z0))) * 16; }
                 rules.apply(t);
                 model = t.pieces();
             } catch (RuntimeException e) {
@@ -188,7 +211,7 @@ final class Finder {
             if (known != null) { known.form = t.form; known.front = t.front; }
             models.put(key, model);
         }
-        for (int i : cells) { m.thing[i] = known != null ? known : t; if (m.walkable(i % m.width, i / m.width) && m.stoodOn(i % m.width, i / m.width)) m.raised[i] = true; }
+        for (int i : cells) { m.thing[i] = known != null ? known : t; if (m.walkable(i % m.width, i / m.width) && (m.adopted[i] || m.stoodOn(i % m.width, i / m.width))) m.raised[i] = true; }
         int ox = x0, oz = z0;
         model.forEach((spot, piece) -> {
             int i = m.index(ox + spot.x(), oz + spot.z());

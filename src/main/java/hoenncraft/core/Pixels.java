@@ -15,6 +15,7 @@ final class Pixels {
     }
 
     /** The dark slate blue that the game outlines everything man-made with. Rocks, cliffs and plants never use it. */
+    static boolean dark(int c) { return ((c >> 16 & 255) * 3 + (c >> 8 & 255) * 6 + (c & 255)) / 10 < 105; }
     static boolean isInk(int c) {
         int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
         return c != 0 && r < 105 && g < 112 && b > r + 14 && b < r + 58 && b < 150 && Math.abs(r - g) < 26;
@@ -169,5 +170,70 @@ final class Pixels {
             if (px[y * 16 + i] != 0) n--;
         }
         return n;
+    }
+
+    static int colours(int[] px) { return (int) java.util.Arrays.stream(px).filter(c -> c != 0).distinct().count(); }
+
+    /** The pixels that are the same as in the picture of the background, as far as they hang together with the edge of the tile. */
+    static boolean[] around(int[] px, int[] full, int[] back) {
+        boolean[] out = new boolean[256], seen = new boolean[256];
+        int[] queue = new int[256];
+        for (int s = 0; s < 256; s++) {
+            if (seen[s] || full[s] != back[s]) continue;
+            int n = 0, drawn = 0, ink = 0, other = 0;
+            boolean edge = false;
+            queue[n++] = s;
+            seen[s] = true;
+            for (int k = 0; k < n; k++) {
+                int i = queue[k], x = i & 15, y = i >> 4;
+                if (px[i] != 0) drawn++;
+                edge |= px[i] == 0 || x == 0 || y == 0 || x == 15 || y == 15;
+                for (int d = 0; d < 4; d++) {
+                    int nx = x + (d == 0 ? 1 : d == 1 ? -1 : 0), ny = y + (d == 2 ? 1 : d == 3 ? -1 : 0), j = ny * 16 + nx;
+                    if (nx < 0 || ny < 0 || nx > 15 || ny > 15) continue;
+                    if (full[j] != back[j]) { if (px[j] != 0) { if (isInk(full[j])) ink++; else other++; } continue; }
+                    if (seen[j]) continue;
+                    seen[j] = true;
+                    queue[n++] = j;
+                }
+            }
+            // An object ends in a dark outline; if this does not, it is only part of the object that happens to have the same colour.
+            if (drawn > 0 && edge && n >= 10 && other * 4 <= ink) for (int k = 0; k < n; k++) out[queue[k]] = true;
+        }
+        return out;
+    }
+
+    /** Takes out specks that are not connected to anything. */
+    static void crumbs(int[] px) {
+        boolean[] seen = new boolean[256];
+        int[] queue = new int[256];
+        for (int s = 0; s < 256; s++) {
+            if (px[s] == 0 || seen[s]) continue;
+            int n = 0;
+            boolean edge = false;
+            queue[n++] = s;
+            seen[s] = true;
+            for (int k = 0; k < n; k++) {
+                int x = queue[k] & 15, y = queue[k] >> 4;
+                edge |= x == 0 || y == 0 || x == 15 || y == 15;
+                for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
+                    int nx = x + dx, ny = y + dy, j = ny * 16 + nx;
+                    if (nx < 0 || ny < 0 || nx > 15 || ny > 15 || seen[j] || px[j] == 0) continue;
+                    seen[j] = true;
+                    queue[n++] = j;
+                }
+            }
+            if (n <= (edge ? 4 : 8)) for (int k = 0; k < n; k++) px[queue[k]] = 0;
+        }
+    }
+
+    /** Takes out horizontal lines of a single pixel, such as the seams of a floor. */
+    static void lines(int[] px) {
+        for (int y = 0; y < 16; y++) for (int x = 0; x < 16; ) {
+            int end = x;
+            while (end < 16 && px[y * 16 + end] != 0 && (y == 0 || px[y * 16 - 16 + end] == 0) && (y == 15 || px[y * 16 + 16 + end] == 0)) end++;
+            if (end - x >= 4 && y > 0) for (int k = x; k < end; k++) px[y * 16 + k] = 0;
+            x = Math.max(end, x + 1);
+        }
     }
 }

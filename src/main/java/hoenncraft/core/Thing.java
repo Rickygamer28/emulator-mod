@@ -19,6 +19,8 @@ class Thing {
     final int wide, deep, w, h;
     final int[] px;
     protected final int[][] tiles;
+    /** The tiles as they are found on the map. */
+    final int[][] raw;
     final String name;
     Form form = Form.BOX;
     int front;
@@ -27,20 +29,31 @@ class Thing {
     /** An umbrella or a lamp: everything hangs above the lowest point. */
     boolean canopy;
     int uses;
+    /** Known to be one thing, whatever its outline looks like. */
+    boolean single;
+    /** For what stands against the back wall: the row where the wall meets the floor. */
+    int ground;
 
     /** @param tiles pictures by z * wide + x, null where the object has no tile */
-    Thing(int wide, int deep, int[][] tiles) {
+    Thing(int wide, int deep, int[][] tiles) { this(wide, deep, tiles, tiles); }
+    /** @param whole the same tiles with any floor still around them; only the name comes from these */
+    Thing(int wide, int deep, int[][] tiles, int[][] whole) {
         this.wide = wide;
         this.deep = deep;
         this.w = wide * 16;
         this.h = deep * 16;
         this.tiles = tiles;
-        px = new int[w * h];
+        raw = whole;
+        px = join(tiles);
+        name = name(whole == tiles ? px : join(whole), w);
+    }
+    private int[] join(int[][] tiles) {
+        int[] px = new int[w * h];
         for (int i = 0; i < tiles.length; i++) {
             if (tiles[i] == null) continue;
             for (int p = 0; p < 256; p++) px[(i / wide * 16 + (p >> 4)) * w + i % wide * 16 + (p & 15)] = tiles[i][p];
         }
-        name = name(px, w);
+        return px;
     }
 
     /** A short name that only depends on the picture, so the same bed has the same name in every house. */
@@ -194,7 +207,7 @@ class Thing {
      */
     List<Integer> stools() {
         List<Integer> rows = new ArrayList<>();
-        if (wide != 1 || last() - first() < 24) return rows;
+        if (single || wide != 1 || last() - first() < 24) return rows;
         for (int y = first(); y + 10 < last(); y++)
             if (ink(5, 11, y) && ink(3, 5, y + 1) && ink(11, 13, y + 1) && ink(2, 3, y + 2) && ink(13, 14, y + 2) && ink(1, 2, y + 3) && ink(14, 15, y + 3)
                 && !ink(5, 11, y + 1) && !ink(1, 3, y) && !ink(13, 15, y) && !ink(1, 3, y + 4) && !ink(13, 15, y + 4)) rows.add(y);
@@ -322,6 +335,7 @@ class Thing {
         begin();
         List<Integer> stools = form == Form.BOX || form == Form.STAND || form == Form.ROUND ? stools() : List.of();
         if (!stools.isEmpty()) line(stools);
+        else if (form == Form.WALL) relief();
         else if (form == Form.THIN) stand();
         else if (form == Form.STAND || form == Form.ROUND) inflate();
         else if (form == Form.BOX) solid();
@@ -422,9 +436,20 @@ class Thing {
                 if (z % 16 != 0 && full[(z - 1) * w + x] && foot[(z - 1) * w + x] == foot[z * w + x] && open(full, x + d, z - 1)) continue;
                 int z1 = z + 1;
                 while (z1 % 16 != 0 && z1 < h && full[z1 * w + x] && foot[z1 * w + x] == foot[z * w + x] && open(full, x + d, z1)) z1++;
-                upright(d < 0 ? "west" : "east", d < 0 ? x : x + 1, d < 0 ? x : x + 1, z, z1, gap[z * w + x], f, foot[z * w + x], x, x + 1);
+                int u = plain(x, -d, foot[z * w + x] - f, foot[z * w + x]);
+                upright(d < 0 ? "west" : "east", d < 0 ? x : x + 1, d < 0 ? x : x + 1, z, z1, gap[z * w + x], f, foot[z * w + x], u, u + 1);
             }
         }
+    }
+    /** The first column inwards that is not just the dark outline, so that sides have the colour of the thing. */
+    private int plain(int x, int step, int from, int to) {
+        for (int k = 0; k <= 3; k++) {
+            int u = x + k * step, n = 0, dark = 0;
+            for (int y = Math.max(0, from); y < to; y++) if (drawn(u, y)) { n++; if (light(px[y * w + u]) < 105) dark++; }
+            if (n * 2 < to - from) break;
+            if (dark * 2 < n) return u;
+        }
+        return x;
     }
     private boolean open(boolean[] full, int x, int z) { return x < 0 || x >= w || !full[z * w + x]; }
 
@@ -515,6 +540,27 @@ class Thing {
                 if (tiles[ty * wide + tx] != null) emit("down", x0, x1, t, t, z, end, tx, z >> 4, t >> 4, new int[] {x0 & 15, y & 15, (x1 - 1 & 15) + 1, (y & 15) + 1}, picture(ty * wide + tx));
             }
             z = end;
+        }
+    }
+
+    /** Furniture drawn right against the back wall: it sticks out of the wall into the cell in front of it. */
+    private void relief() {
+        int bottom = Math.max(ground, last()), z0 = bottom, z1 = z0 + 6;
+        if (bottom - last() < 4) bottom = last();
+        boolean[] done = new boolean[w * h];
+        for (int y = 0; y < bottom; y++) for (int x = 0; x < w; x++) {
+            if (!drawn(x, y)) continue;
+            int lo = bottom - y - 1, hi = bottom - y;
+            if (!drawn(x - 1, y)) upright("west", x, x, z0, z1, lo, hi, bottom, inner(x, y, 1, 0), inner(x, y, 1, 0) + 1);
+            if (!drawn(x + 1, y)) upright("east", x + 1, x + 1, z0, z1, lo, hi, bottom, inner(x, y, -1, 0), inner(x, y, -1, 0) + 1);
+            if (!drawn(x, y - 1)) { int v = inner(x, y, 0, 1); quad("up", x, x + 1, hi, hi, z0, z1, x, v, x + 1, v + 1); }
+            if (done[y * w + x]) continue;
+            int x1 = x + 1, y1 = y + 1;
+            while (x1 < w && x1 % 16 != 0 && drawn(x1, y) && !done[y * w + x1]) x1++;
+            grow:
+            for (; y1 < bottom && y1 % 16 != 0; y1++) for (int i = x; i < x1; i++) if (!drawn(i, y1) || done[y1 * w + i]) break grow;
+            for (int b = y; b < y1; b++) Arrays.fill(done, b * w + x, b * w + x1, true);
+            upright("south", x, x1, z1, z1, bottom - y1, hi, bottom, x, x1);
         }
     }
 

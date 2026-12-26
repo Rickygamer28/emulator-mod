@@ -326,8 +326,10 @@ public final class World {
 
     /** The back wall of a room: its two rows of tiles stand on top of each other. */
     private void wall(String[] c, GameMap m, int x, int z, int sx, int sz, int top) {
-        boolean two = m.isWall(x, 1);
-        int[] low = Pixels.unblack(m.picture(m.wallId(x, two ? 1 : 0))), high = Pixels.unblack(m.picture(m.wallId(x, 0)));
+        int first = z - m.wallRow(x, z);
+        // Behind a doorway or a flight of stairs the wall shows what the game draws in the opening.
+        boolean whole = m.isWall(x, first + 1), two = whole || m.isWarpCell(x, first + 1);
+        int[] low = Pixels.unblack(whole ? m.wallPicture(x, first + 1) : two ? m.picture(m.id[m.index(x, first + 1)]) : m.wallPicture(x, first)), high = Pixels.unblack(m.wallPicture(x, first));
         int[] cap = Pixels.flat(high[8]);
         c[top] = ground(m, m.plain(), sx, sz);
         for (int y = 0; y < (two ? 4 : 2); y++) {

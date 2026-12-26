@@ -123,7 +123,7 @@ final class TilePack implements PackResources {
         return switch (family) {
             case GROUND, MODEL -> "{\"parent\":\"minecraft:block/cube_all\",\"textures\":{\"all\":\"" + texture + "\"}}";
             case FLAT -> "{\"parent\":\"hoenncraft:block/flat\",\"textures\":{\"all\":\"" + texture + "\"}}";
-            case OBJECT, OVER -> throw new IllegalStateException();
+            case OBJECT, OVER, BUILDING -> throw new IllegalStateException();
             case GRASS -> "{\"parent\":\"hoenncraft:block/tuft\",\"textures\":{\"all\":\"" + texture + "\"}}";
         };
     }

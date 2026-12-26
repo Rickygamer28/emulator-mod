@@ -23,7 +23,7 @@ final class StoryRun {
         new Part("ball", 80, true, a -> a.meet(4), null),
         new Part("grass", 260, false, null, "tp @s 9 66 26 200 20"),
         new Part("battle", 260, true, a -> a.meet(3), "tp @s 31 65 23 0 5"),
-        new Part("fled", 100, true, null, "stopbattle @s"),
+        new Part("won", 900, true, null, null),
         new Part("route", 120, false, null, "tp @s 43 65 17 -90 5"),
         new Part("room", 120, true, null, "tp @s 11 65 14.29 180 0"),
         new Part("shop", 60, false, a -> a.meet(2), null),
@@ -47,11 +47,16 @@ final class StoryRun {
             Part p = PARTS[part];
             mc.player.getAbilities().flying = false;
             mc.player.onUpdateAbilities();
+            if (mc.screen != null && !p.name.equals("won")) mc.setScreen(null);
             if (p.command != null) mc.player.connection.sendCommand(p.command);
             if (p.what != null) mc.getSingleplayerServer().execute(() -> p.what.accept(Adventure.of(player(mc))));
             return true;
         }
-        if (PARTS[part].keys && ticks % 6 == 0 && mc.screen != null) mc.screen.keyPressed(257, 0, 0);
+        if (PARTS[part].keys && ticks % 6 == 0 && mc.screen != null) {
+            // Cobblemon's own battle screen: "Fight", and then the first move, which is in the same place.
+            if (mc.screen.getClass().getSimpleName().equals("BattleGUI")) { if (ticks % 18 == 0) mc.screen.mouseClicked(45, 167, 0); }
+            else mc.screen.keyPressed(257, 0, 0);
+        }
         return true;
     }
 }

@@ -237,7 +237,8 @@ def someone(view, step, shirt):
 def sheet(fn, w, h): return b''.join(bytes(fn(tx*8+i % 8, ty*8+i//8) | fn(tx*8+i % 8+1, ty*8+i//8) << 4 for i in range(0, 64, 2)) for ty in range(h//8) for tx in range(w//8))
 cmd = lambda f, flip=0: struct.pack('<hBB', f, 8 | flip << 6, 0)
 anims = [put(cmd(f)+struct.pack('<hh', -2, 0)) for f in (0, 1, 2)]+[put(cmd(2, 1)+struct.pack('<hh', -2, 0))]+[put(cmd(3+k*2)+cmd(k)+cmd(4+k*2)+cmd(k)+struct.pack('<hh', -2, 0)) for k in range(3)]
-anims = put(b''.join(map(P, anims+[anims[6]])))
+anims.append(put(cmd(7, 1)+cmd(2, 1)+cmd(8, 1)+cmd(2, 1)+struct.pack('<hh', -2, 0)))
+anims = put(b''.join(map(P, anims)))
 def figure(w, h, pics, thing=0): return put(H(1, 0x1100, 0, w*h//2)+struct.pack('<hhBBxx', w, h, thing << 6, 0)+P(0)+P(0)+P(anims)+P(put(b''.join(P(put(p))+H(len(p), 0) for p in pics)))+P(0))
 folk = [figure(16, 32, [sheet(someone(v, 0, s), 16, 32) for v in range(3)]+[sheet(someone(v, k, s), 16, 32) for v in range(3) for k in (1, 2)]) for s in (4, 5)]
 marble = figure(16, 16, [sheet(lambda x, y: 0 if (x-7.5)**2+(y-9.5)**2 > 25 else 1 if (x-7.5)**2+(y-9.5)**2 > 17 or y == 9 else 4 if y < 9 else 7, 16, 16)], 1)

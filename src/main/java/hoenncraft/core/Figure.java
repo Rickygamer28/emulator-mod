@@ -6,7 +6,7 @@ import java.util.List;
 
 /**
  * A person or thing from the game as a little 3D model. The game has a picture of everybody from the front, the back
- * and the side; carving a block with the front and the side picture leaves the figure itself, coloured by all three.
+ * and the side; carving a block with the front and the side picture leaves the figure itself, coloured from all four sides.
  */
 public final class Figure {
     /** A coloured rectangle, in pixels of the picture; x to the east, y up, z to the south, facing south. */
@@ -31,14 +31,14 @@ public final class Figure {
         palette = book.palette(rom.u16(info + 2));
         if (palette < 0) return;
         if (thing) { poses.add(mesh(round(picture(0)))); return; }
-        Shot[][] all = new Shot[3][3]; // south, north and west; still and two steps
-        for (int d = 0; d < 3; d++) {
+        Shot[][] all = new Shot[4][3]; // south, north, west and east; still and two steps
+        for (int d = 0; d < 4; d++) {
             int[] still = frames(d, 1), walk = frames(4 + d, 4);
-            all[d][0] = shot(still.length > 0 ? still[0] : d);
+            all[d][0] = shot(still.length > 0 ? still[0] : d < 3 ? d : -3); // the right side is often the left one mirrored
             all[d][1] = walk.length > 0 ? shot(walk[0]) : all[d][0];
             all[d][2] = walk.length > 2 ? shot(walk[2]) : all[d][1];
         }
-        for (int p = 0; p < 3; p++) poses.add(mesh(carve(all[0][p], all[1][p], all[2][p])));
+        for (int p = 0; p < 3; p++) poses.add(mesh(carve(all[0][p], all[1][p], all[2][p], all[3][p])));
     }
 
     public static Figure of(Book book, int id) {
@@ -100,10 +100,10 @@ public final class Figure {
         final boolean[] full = new boolean[wide * high * wide];
         boolean at(int x, int y, int z) { return x >= 0 && y >= 0 && z >= 0 && x < wide && y < high && z < wide && full[(y * wide + z) * wide + x]; }
         void put(int x, int y, int z) { full[(y * wide + z) * wide + x] = true; }
-        final int[] south = new int[wide * high], north = new int[wide * high], side = new int[wide * high];
+        final int[] south = new int[wide * high], north = new int[wide * high], west = new int[wide * high], east = new int[wide * high];
     }
 
-    private Solid carve(Shot front, Shot back, Shot left) {
+    private Solid carve(Shot front, Shot back, Shot left, Shot right) {
         Solid s = new Solid();
         for (int y = 0; y < high; y++) {
             int a = wide, b = -1, c = wide, d = -1;
@@ -126,7 +126,10 @@ public final class Figure {
                     if (seen && Math.pow(Math.abs(x - mx) / rx, 3) + Math.pow(Math.abs(k - mz) / rz, 3) <= 1) s.put(x, y, wide - 1 - k);
                 }
             }
-            for (int k = 0; k < wide; k++) s.side[y * wide + wide - 1 - k] = at(left, k, y);
+            for (int k = 0; k < wide; k++) {
+                s.west[y * wide + wide - 1 - k] = at(left, k, y);
+                s.east[y * wide + k] = at(right, k, y);
+            }
         }
         return s;
     }
@@ -181,12 +184,12 @@ public final class Figure {
     /** The colour of one side of one pixel, or 0 if nobody can see it. */
     private int face(Solid s, char face, int x, int y, int z) {
         if (!s.at(x, y, z)) return 0;
-        int i = y * wide + x, side = s.side[y * wide + z];
+        int i = y * wide + x, west = s.west[y * wide + z], east = s.east[y * wide + z] != 0 ? s.east[y * wide + z] : west;
         return switch (face) {
             case 's' -> s.at(x, y, z + 1) ? 0 : s.south[i];
             case 'n' -> s.at(x, y, z - 1) ? 0 : s.north[i];
-            case 'w' -> s.at(x - 1, y, z) ? 0 : side != 0 ? side : s.south[i];
-            case 'e' -> s.at(x + 1, y, z) ? 0 : side != 0 ? side : s.south[i];
+            case 'w' -> s.at(x - 1, y, z) ? 0 : west != 0 ? west : s.south[i];
+            case 'e' -> s.at(x + 1, y, z) ? 0 : east != 0 ? east : s.south[i];
             case 'u' -> s.at(x, y - 1, z) ? 0 : z >= wide / 2 ? s.south[i] : s.north[i];
             default -> s.at(x, y + 1, z) ? 0 : s.south[i];
         };

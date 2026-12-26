@@ -18,7 +18,7 @@ public final class Art {
     public static final int PER_BLOCK = 256;
 
     public enum Family {
-        /** Solid cube. */ GROUND(96),
+        /** Solid cube. */ GROUND(120),
         /** Flat picture lying on top of water. */ FLAT(8),
         /** Part of an object that blocks the way. */ OBJECT(72),
         /** Part of an object that hangs over open floor. */ OVER(12),

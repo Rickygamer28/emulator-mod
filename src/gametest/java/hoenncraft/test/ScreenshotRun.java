@@ -24,7 +24,7 @@ public final class ScreenshotRun {
         {"above", "tp @s 17 88 42 180 40"}, {"street", "tp @s 19 65 23 160 -2"}, {"side", "tp @s 26 69 18 115 10"},
         {"back", "tp @s 3 73 0 -40 25"}, {"cliff", "tp @s 26 67 17 -160 5"}, {"lone", "tp @s 25 65.5 27 -90 5"},
         {"topdown", "tp @s 22 110 16 180 90"}, {"door", "tp @s 11 65 14.29 180 0"}, {"room", "tp @s ~-1 70 ~3 180 32"}, {"table", "tp @s ~-3 66.5 ~-4 135 18"}, {"bed", "tp @s ~5 67.5 ~-1 -135 25"} };
-    private static int ticks = -1, shot;
+    private static int asked, ticks = -1, shot;
 
     public ScreenshotRun(IEventBus bus) { NeoForge.EVENT_BUS.addListener(ScreenshotRun::tick); }
 
@@ -42,6 +42,8 @@ public final class ScreenshotRun {
         if (mc.player == null) return;
         ticks++;
         if (ticks == 60) { mc.options.hideGui = true; mc.setScreen(null); mc.player.connection.sendCommand("hoenn"); }
+        // "Just look around", for now.
+        if (shot < SHOTS.length && mc.screen != null && mc.screen.getClass().getSimpleName().equals("TalkScreen") && ticks % 5 == 0) mc.screen.keyPressed(asked++ % 3 < 2 ? 264 : 257, 0, 0);
         if (ticks < 200) return;
         int phase = (ticks - 200) % 120;
         if (phase == 0) {

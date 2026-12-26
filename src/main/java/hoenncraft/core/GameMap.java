@@ -566,6 +566,19 @@ public final class GameMap {
         return inside() ? isMass(i) || kind[i] == Kind.TREE : kind[i] == Kind.SOLID && rise[i] > 0;
     }
 
+    /** The object pixels found on each cell. */
+    int[][] shown;
+    /** The floor as it looks with the object taken away: its own shadows stay, and the rest is filled in from beside it. */
+    int[] floorPicture(int x, int z) {
+        int i = index(x, z);
+        int[] fill = floor(floorUnder(x, z)), over = overhead(id[i]);
+        if (shown == null || shown[i] == null) return fill;
+        int[] own = picture(id[i]), out = fill.clone();
+        int kept = 0;
+        for (int p = 0; p < 256; p++) if (shown[i][p] == 0 && over[p] == 0 && !Pixels.isBlack(own[p])) { out[p] = own[p]; kept++; }
+        return kept < 20 ? fill : out;
+    }
+
     /** The floor that continues underneath an object. */
     int floorUnder(int x, int z) {
         for (int r = 1; r <= 3; r++) for (int[] d : new int[][] {{-1, 0}, {1, 0}, {0, 1}, {0, -1}}) {

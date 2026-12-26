@@ -125,6 +125,7 @@ final class Finder {
             if (content[i] != null && Pixels.solid(content[i]) == 0) content[i] = null;
         }
         m.sweep(content);
+        if (m.inside()) m.shown = content;
         boolean[] done = new boolean[content.length];
         for (int s = 0; s < content.length; s++) {
             if (content[s] == null || done[s]) continue;

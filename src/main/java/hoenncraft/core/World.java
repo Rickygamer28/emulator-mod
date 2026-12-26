@@ -202,6 +202,15 @@ public final class World {
         });
     }
 
+    /** The floor under an object, with the shadows and patterns that the game shows around it. */
+    private String cleared(GameMap m, int x, int z, int sx, int sz) {
+        if (!m.inside()) return ground(m, m.floorUnder(x, z), sx, sz);
+        return remember(m, 8, m.index(x, z), sx, sz, () -> {
+            String b = art.block(Art.Family.GROUND, Pixels.quarter(m.floorPicture(x, z), sx, sz));
+            return b == null ? "smooth_stone" : b;
+        });
+    }
+
     private String solid(Art.Skin skin) {
         String b = art.block(skin.shape() == Shape.CUBE ? Art.Family.GROUND : Art.Family.MODEL, skin);
         return b == null ? "stone" : b;
@@ -266,8 +275,8 @@ public final class World {
                 }
             }
             default -> {
-                c[top] = ground(m, m.index(lx, lz) >= 0 && m.bare[m.index(lx, lz)] ? m.plain()
-                    : m.index(lx, lz) >= 0 && m.raised[m.index(lx, lz)] ? m.floorUnder(lx, lz) : id, sx, sz);
+                if (m.index(lx, lz) >= 0 && m.raised[m.index(lx, lz)]) c[top] = cleared(m, lx, lz, sx, sz);
+                else c[top] = ground(m, m.index(lx, lz) >= 0 && m.bare[m.index(lx, lz)] ? m.plain() : id, sx, sz);
                 if (m.index(lx, lz) < 0) return;
                 pieces(c, m, m.index(lx, lz), sx, sz, top, Art.Family.OVER, false);
                 House above = m.canopy[m.index(lx, lz)];
@@ -295,7 +304,7 @@ public final class World {
             return;
         }
         boolean flat = m.thing[i] != null && m.thing[i].form == Thing.Form.FLAT;
-        c[top] = ground(m, flat ? m.id[i] : m.thing[i] == null && (!m.inside() || Pixels.black(m.picture(m.id[i])) < 40) ? m.id[i] : m.floorUnder(x, z), sx, sz);
+        c[top] = flat || m.thing[i] == null && (!m.inside() || Pixels.black(m.picture(m.id[i])) < 40) ? ground(m, m.id[i], sx, sz) : cleared(m, x, z, sx, sz);
         pieces(c, m, i, sx, sz, top, Art.Family.OBJECT, false);
         barrier(c, top + 1, top + 2);
     }

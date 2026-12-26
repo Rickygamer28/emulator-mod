@@ -25,8 +25,12 @@ final class StoryRun {
         new Part("battle", 260, true, a -> a.meet(3), "tp @s 31 65 23 0 5"),
         new Part("won", 900, true, null, null),
         new Part("route", 120, false, null, "tp @s 43 65 17 -90 5"),
-        new Part("room", 120, true, null, "tp @s 11 65 14.29 180 0"),
-        new Part("shop", 60, false, a -> a.meet(2), null),
+        new Part("routed", 60, true, null, null),
+        new Part("porch", 30, true, null, "tp @s 11 65 18 180 0"),
+        new Part("door", 80, true, null, "tp @s 11 65 14.29 180 0"),
+        new Part("room", 60, true, null, "tp @s ~ ~ ~-3 170 5"),
+        new Part("shop", 70, false, a -> a.meet(2), null),
+        new Part("bye", 30, false, a -> { }, null),
     };
     private static int part = -1, ticks;
 

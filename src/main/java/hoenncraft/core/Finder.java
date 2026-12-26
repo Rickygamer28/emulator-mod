@@ -116,7 +116,7 @@ final class Finder {
         Map<Thing.Spot, Piece> model = models.get(key);
         if (model == null) {
             t.measure(wall * 16, tall, low);
-            if (sign && cells.size() <= 2) t.form = Thing.Form.STAND;
+            if (sign && cells.size() <= 2 || !tall && wall == 0 && t.isSlim()) t.form = Thing.Form.STAND;
             rules.apply(t);
             if (known != null) { known.form = t.form; known.front = t.front; }
             models.put(key, model = t.pieces());

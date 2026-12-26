@@ -96,6 +96,22 @@ final class Thing {
         if (best < 0.35) front = Math.max(min, Math.min(max, tall ? size - 5 : size <= 18 ? size / 2 : 10));
     }
 
+    /** Plants, statues and lamps: narrow, taller than wide and without straight sides. */
+    boolean isSlim() {
+        int top = first(), size = last() - top, straight = 0, rows = 0, widest = 0;
+        for (int y = top, before = -1; y < top + size; y++) {
+            int a = 0, b = w - 1;
+            while (a < w && !drawn(a, y)) a++;
+            while (b >= 0 && !drawn(b, y)) b--;
+            if (b < a) continue;
+            rows++;
+            widest = Math.max(widest, b - a + 1);
+            if (a * w + b == before) straight++;
+            before = a * w + b;
+        }
+        return widest <= 18 && size >= 19 && size > widest && straight < rows * 0.7;
+    }
+
     /**
      * The row where every column of pixels meets the floor, or -1. Where the outline suddenly jumps up, as beside a
      * table leg, that part floats: it meets the floor as far down as the leg next to it does.

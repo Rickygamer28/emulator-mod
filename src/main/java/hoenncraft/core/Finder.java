@@ -19,6 +19,8 @@ final class Finder {
     private final Rules rules;
     /** Every different object in the game, by name. */
     final Map<String, Thing> things = new LinkedHashMap<>();
+    /** Objects that could not be modelled and were left flat. */
+    final List<String> failed = new ArrayList<>();
     private final Map<String, Map<Thing.Spot, Piece>> models = new HashMap<>();
 
     Finder(List<GameMap> maps, Rules rules) {
@@ -115,11 +117,19 @@ final class Finder {
         if (known != null) known.uses++; else { things.put(t.name, t); t.uses = 1; }
         Map<Thing.Spot, Piece> model = models.get(key);
         if (model == null) {
-            t.measure(wall * 16, tall, low);
-            if (sign && cells.size() <= 2 || !tall && wall == 0 && t.isSlim()) t.form = Thing.Form.STAND;
-            rules.apply(t);
+            try {
+                t.measure(wall * 16, tall, low);
+                if (sign && cells.size() <= 2 || !tall && wall == 0 && t.isSlim()) t.form = Thing.Form.STAND;
+                rules.apply(t);
+                model = t.pieces();
+            } catch (RuntimeException e) {
+                // One odd object must never keep the whole game from loading.
+                t.form = Thing.Form.FLAT;
+                model = Map.of();
+                failed.add(t.name + ": " + e);
+            }
             if (known != null) { known.form = t.form; known.front = t.front; }
-            models.put(key, model = t.pieces());
+            models.put(key, model);
         }
         for (int i : cells) m.thing[i] = known != null ? known : t;
         int ox = x0, oz = z0;

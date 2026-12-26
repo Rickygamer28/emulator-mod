@@ -127,6 +127,9 @@ final class Thing {
             for (int x = 1; x < w; x++) lift(low, base, x - 1, x);
             for (int x = w - 2; x >= 0; x--) lift(low, base, x + 1, x);
         }
+        // Nothing meets the floor further down than the lowest point of the whole object.
+        int bottom = last();
+        for (int x = 0; x < w; x++) base[x] = Math.min(base[x], bottom);
         return base;
     }
     private static void lift(int[] low, int[] base, int from, int to) {

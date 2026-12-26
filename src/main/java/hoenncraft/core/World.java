@@ -85,7 +85,9 @@ public final class World {
 
     /** How much was found, for the log. */
     public String summary() {
-        return finder.things.size() + " different objects, " + houses.size() + " buildings, " + blockedTiles.size() + " tree and rock tiles";
+        return finder.things.size() + " different objects, " + houses.size() + " buildings, " + blockedTiles.size() + " tree and rock tiles"
+            + (finder.failed.isEmpty() ? "" : ", left flat: " + finder.failed)
+            + (troubles == 0 ? "" : ", " + troubles + " plain spots, first: " + trouble);
     }
 
     /** Visits everything once, always in the same order, so each picture always gets the same block. */
@@ -137,8 +139,25 @@ public final class World {
 
     // ---- turning a position into blocks ----
 
+    private int troubles;
+    private String trouble;
+
     /** The blocks at one x/z, indexed by y. Null means air. */
     public String[] column(int blockX, int blockZ) {
+        try {
+            return compose(blockX, blockZ);
+        } catch (RuntimeException e) {
+            // Leave a plain spot rather than losing the whole world.
+            troubles++;
+            if (trouble == null) trouble = e + " at " + blockX + ", " + blockZ + " in " + (e.getStackTrace().length > 0 ? e.getStackTrace()[0] : "?");
+            String[] c = new String[HEIGHT];
+            foundation(c, GROUND);
+            c[GROUND] = "smooth_stone";
+            return c;
+        }
+    }
+
+    private String[] compose(int blockX, int blockZ) {
         String[] c = new String[HEIGHT];
         int x = blockX >> 1, z = blockZ >> 1, sx = blockX & 1, sz = blockZ & 1;
         GameMap m = at(x, z);

@@ -385,7 +385,7 @@ public final class GameMap {
                 if (!more.contains(start)) more.add(start);
                 cells = more;
             }
-            build(cells, w.x, w.z, height[start]);
+            build(finder, cells, w.x, w.z, height[start]);
         }
         if (underground()) return;
         for (int s = kind.length - 1; s >= 0; s--) {
@@ -394,15 +394,14 @@ public final class GameMap {
             int x0 = width, x1 = 0, z0 = depth, z1 = 0;
             for (int i : cells) { x0 = Math.min(x0, i % width); x1 = Math.max(x1, i % width); z0 = Math.min(z0, i / width); z1 = Math.max(z1, i / width); }
             int area = (x1 - x0 + 1) * (z1 - z0 + 1);
-            if (x1 - x0 >= 2 && z1 - z0 >= 2 && cells.size() * 10 >= area * 7) build(cells, s % width, z1, height[s]);
+            if (x1 - x0 >= 2 && z1 - z0 >= 2 && cells.size() * 10 >= area * 7) build(finder, cells, s % width, z1, height[s]);
         }
     }
 
     private record Door(int x, int z) { }
 
-    private void build(List<Integer> cells, int doorX, int doorZ, int floor) {
+    private void build(Finder finder, List<Integer> cells, int doorX, int doorZ, int floor) {
             Door w = new Door(doorX, doorZ);
-            int start = index(doorX, doorZ);
             int minZ = w.z, minX = w.x, maxX = w.x;
             for (int i : cells) minZ = Math.min(minZ, i / width);
             for (int i : cells) {
@@ -410,18 +409,20 @@ public final class GameMap {
                 minX = Math.min(minX, i % width);
                 maxX = Math.max(maxX, i % width);
             }
-            int rows = maxZ(cells) - minZ + 1, wide = maxX - minX + 1;
+            int bottom = maxZ(cells), wide = maxX - minX + 1, over = 0;
+            // The top of a roof is often drawn over the ground behind the building, where you can walk.
+            for (; over < 3 && minZ - over > 0; over++) {
+                int most = 0;
+                for (int x = minX; x <= maxX; x++) most = Math.max(most, Pixels.solid(overheadAt(x, minZ - over - 1)));
+                if (most < 24) break;
+            }
+            int top = minZ - over, rows = bottom - top + 1;
             int[][] parts = new int[wide * rows][];
-            for (int i : cells) parts[(i / width - minZ) * wide + i % width - minX] = cutout(id[i]);
-            Thing whole = new Thing(wide, rows, parts);
-            House built = new House(floor, Math.max(1, Math.min(rows, rules.wallRows(whole.name, whole.wallRows(rows >= 6 ? rows - 1 : rows >= 3 ? 2 : 1)))), wide, rows, whole.name, whole.px);
-            List<int[]> front = new ArrayList<>(), top = new ArrayList<>();
-            for (int i : cells) if (i != start) (i / width > minZ + rows - 1 - built.wallRows ? front : top).add(cutout(id[i]));
-            built.wall = Pixels.material(front);
-            built.roof = top.isEmpty() ? built.wall : Pixels.material(top);
-            built.roofTile = Pixels.repeat(built.roof);
-            int first = minZ;
-            for (int x = minX; x <= maxX; x++) built.overhang |= first > 0 && Pixels.solid(overheadAt(x, first - 1)) >= 24;
+            for (int i : cells) parts[(i / width - top) * wide + i % width - minX] = cutout(id[i]);
+            for (int z = top; z < minZ; z++) for (int x = minX; x <= maxX; x++) if (Pixels.solid(overheadAt(x, z)) > 0) parts[(z - top) * wide + x - minX] = overheadAt(x, z);
+            Building model = new Building(wide, rows, parts, over * 16);
+            rules.correct(model);
+            House built = new House(floor, minX, top, over, model, finder.raise(model, over));
             for (int i : cells) {
                 house[i] = built;
                 height[i] = floor;
@@ -453,6 +454,14 @@ public final class GameMap {
                 queue.add(j);
             }
         }
+        // Windows and pillars that look different from everything around them, yet have the building on every side.
+        for (int pass = 0; pass < 2; pass++) for (int i : cells.toArray(new Integer[0])) {
+            int j = i + 1;
+            if (i % width == width - 1 || seen[j] || !isMass(j) || house[j] != null || text[j] != null) continue;
+            int x = j % width, right = 0;
+            for (int k = 1; k <= 3 && x + k < width && right == 0; k++) if (seen[j + k]) right = k;
+            if (right > 0 && j >= width && seen[j - width]) { seen[j] = true; cells.add(j); }
+        }
         return cells;
     }
 
@@ -463,14 +472,6 @@ public final class GameMap {
         int i = index(x, z);
         return inside() && i >= 0 && isMass(i) && (z == 0 || z == 1 && isMass(index(x, 0)));
     }
-    /** How many cells of the same house follow in one direction. */
-    int run(int x, int z, int dx, int dz) {
-        House h = house[index(x, z)];
-        int n = 0;
-        for (int j; (j = index(x + dx * (n + 1), z + dz * (n + 1))) >= 0 && house[j] == h; ) n++;
-        return n;
-    }
-
     /** Rise 0 means level with higher ground beside it, like the edge of a cliff seen from above. */
     private void computeRise() {
         boolean[] seen = new boolean[kind.length];

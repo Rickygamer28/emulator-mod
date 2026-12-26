@@ -71,7 +71,7 @@ public final class Sheet {
             entries.add(new Entry(t.px, t.w, t.h, t.name, t.form.name().substring(0, 3) + " " + t.front + " X" + t.uses, t.form == Thing.Form.BOX ? bottom(t.px, t.w) - t.front : -1));
         write(folder, "objects", entries);
         entries.clear();
-        for (House h : world.houses.values()) entries.add(new Entry(h.picture, h.wide * 16, h.deep * 16, h.name, "WALL " + h.wallRows, (h.deep - h.wallRows) * 16));
+        for (House h : world.houses.values()) entries.add(new Entry(h.model.px, h.model.w, h.model.h, h.model.title, "WALL " + h.model.wallHeight(), h.model.eave < 0 ? -1 : h.model.eave + 1));
         write(folder, "buildings", entries);
         entries.clear();
         world.blockedTiles.forEach((name, tile) -> entries.add(new Entry(tile.picture(), 16, 16, name, tile.kind().name(), -1)));

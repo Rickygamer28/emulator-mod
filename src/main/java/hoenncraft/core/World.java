@@ -76,7 +76,7 @@ public final class World {
                     byChunk.computeIfAbsent(key(cx, cz), k -> new ArrayList<>()).add(m);
         finder = new Finder(maps, rules);
         for (GameMap m : maps) for (int i = 0; i < m.kind.length; i++) {
-            if (m.house[i] != null) houses.putIfAbsent(m.house[i].name, m.house[i]);
+            if (m.house[i] != null) houses.putIfAbsent(m.house[i].model.title, m.house[i]);
             else if (!m.inside() && (m.kind[i] == GameMap.Kind.TREE || m.kind[i] == GameMap.Kind.ROCK || m.kind[i] == GameMap.Kind.SOLID && m.thing[i] == null && Pixels.solid(m.cutout(m.id[i])) >= 20))
                 blockedTiles.putIfAbsent(m.tileName(m.id[i]), new TileInfo(m.picture(m.id[i]), m.kind[i]));
         }
@@ -384,40 +384,19 @@ public final class World {
         });
     }
 
-    /**
-     * Stands the picture of a building up: the bottom rows become the front wall and the rest becomes a pitched roof.
-     * The sides, the back and any gaps get the building's own wall and roof material.
-     */
+    /** Buildings are models standing on their cells; barriers inside keep everybody out and let the light through. */
     private void house(String[] c, GameMap m, int x, int z, int sx, int sz, int i) {
         House h = m.house[i];
-        int top = GROUND + h.floor;
-        int south = m.run(x, z, 0, 1), north = m.run(x, z, 0, -1), rows = south + north + 1, front = z + south;
-        int wall = Math.min(h.wallRows, rows), roof = (rows - wall) * 2;
-        int s = south * 2 + 1 - sz, n = north * 2 + sz;
-        boolean side = sx == 0 && m.run(x, z, -1, 0) == 0 || sx == 1 && m.run(x, z, 1, 0) == 0;
-        boolean inner = s > 0 && n > 0 && !side;
+        int top = GROUND + h.floor, tx = x - h.x, tz = z - h.z, high = Math.max(2, h.model.blocks(tx * 2 + sx, tz * 2 + sz));
         foundation(c, top);
         c[top] = ground(m, m.plain(), sx, sz);
-        for (int y = 0; y < wall * 2; y++) {
-            int[] face = s > 0 ? h.wall : Pixels.over(Pixels.quarter(m.cutout(m.id[m.index(x, front - (y >> 1))]), sx, 1 - (y & 1)), h.wall);
-            c[top + 1 + y] = inner ? "smooth_stone" : solid(new Art.Skin(face, h.wall, h.wall, h.wall, h.wall));
+        if (sx == 0 && sz == 0) for (int level = 0; level < 12; level++) {
+            Piece piece = h.pieces.get(new Thing.Spot(tx, tz, level));
+            if (piece == null) continue;
+            String b = art.block(Art.Family.BUILDING, piece);
+            c[top + 1 + level * 2] = b == null ? "stone" : b;
         }
-        if (roof == 0) return;
-        // The slope goes up until the whole picture of the roof has been used, and comes down behind it.
-        int deep = rows * 2, picture = roof + (h.overhang ? 2 : 0);
-        int ridge = Math.max(2, Math.min(deep * 4 - 4, (picture * 8 + 2) / 3));
-        int lowest = 999;
-        for (int j = 0; j < 4; j++) lowest = Math.min(lowest, Carver.roofHeight(s * 4 + j, deep * 4, ridge));
-        int full = (lowest - 1) / 16, y = top + 1 + wall * 2;
-        for (int k = 0; k < full; k++) c[y++] = solid(new Art.Skin(h.wall, h.wall, h.wall, h.wall, h.wall));
-        Map<Integer, int[]> used = new HashMap<>();
-        Piece piece = Carver.roof(s, deep, ridge, full * 16, sx, side && sx == 0, side && sx == 1, row -> used.computeIfAbsent(row, r -> {
-            int at = front - wall - r;
-            if (r * 2 < roof) return Pixels.over(m.cutout(m.id[m.index(x, at)]), h.roofTile);
-            return r * 2 == roof && at >= 0 ? Pixels.over(m.overheadAt(x, at), h.roofTile) : h.roofTile;
-        }), h.roofTile, h.wall);
-        String b = art.block(Art.Family.OBJECT, piece);
-        c[y] = b == null ? "stone" : b;
+        barrier(c, top + 1, Math.min(HEIGHT - 1, top + high));
     }
 
     /** A cave mouth or gate: solid, and walking into it takes you through. */

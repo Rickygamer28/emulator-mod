@@ -1,24 +1,23 @@
 package hoenncraft.core;
 
-/**
- * One building. The bottom rows of its picture are the front wall and the rest is the roof; the two materials cover
- * the sides and the back.
- */
-final class House {
-    final int floor, wallRows, wide, deep;
-    final String name;
-    final int[] picture;
-    int[] wall, roof;
-    /** The roof material as a whole tile, and whether the roof carries on over ground you can walk on. */
-    int[] roofTile;
-    boolean overhang;
+import java.util.Map;
 
-    House(int floor, int wallRows, int wide, int deep, String name, int[] picture) {
+/** One building standing on a map: its model, and where the top left corner of its picture lies. */
+final class House {
+    final int floor, x, z, wide, deep;
+    /** How far the picture of the roof carries on over ground behind the building, in tiles. */
+    final int overhang;
+    final Building model;
+    final Map<Thing.Spot, Piece> pieces;
+
+    House(int floor, int x, int z, int overhang, Building model, Map<Thing.Spot, Piece> pieces) {
         this.floor = floor;
-        this.wallRows = wallRows;
-        this.wide = wide;
-        this.deep = deep;
-        this.name = name;
-        this.picture = picture;
+        this.x = x;
+        this.z = z;
+        this.overhang = overhang;
+        this.wide = model.wide;
+        this.deep = model.deep;
+        this.model = model;
+        this.pieces = pieces;
     }
 }

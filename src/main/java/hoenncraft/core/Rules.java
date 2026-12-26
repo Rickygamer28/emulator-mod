@@ -11,7 +11,9 @@ import java.util.Map;
 
 /**
  * Corrections made by looking at the numbered pictures. Each line is a name and what it should be:
- * flat, wall, stand, round, box 10 (front 10 pixels high), house 2 (two rows of front wall), tree, rock, solid.
+ * flat, wall, stand, round, box 10 (front 10 pixels high), arch, tree, rock, solid. For buildings: house 24 (front wall 24
+ * pixels high; up to 6 it counts tiles), then flat or sloping for the roof, then left right top bottom of an upper
+ * floor in the picture; front (no roof to be seen); round.
  */
 public final class Rules {
     private final Map<String, String[]> rules = new HashMap<>();
@@ -41,13 +43,29 @@ public final class Rules {
             case "wall" -> t.form = Thing.Form.WALL;
             case "round" -> t.form = Thing.Form.ROUND;
             case "stand" -> t.form = Thing.Form.STAND;
+            case "arch" -> { t.form = Thing.Form.BOX; t.arch = true; t.measure(0, true, false); }
             case "box" -> { t.form = Thing.Form.BOX; t.front = Math.max(1, Math.min(t.h - 1, number(r, t.front))); }
             default -> { }
         }
     }
-    int wallRows(String house, int guess) {
-        String[] r = rules.get(house);
-        return r != null && r[1].equals("house") ? number(r, guess) : guess;
+    void correct(Building b) {
+        String[] r = rules.get(b.title);
+        if (r == null) return;
+        switch (r[1]) {
+            case "round" -> b.rounded = true;
+            case "front" -> { b.rounded = false; b.correct(0, true); }
+            case "house" -> {
+                int high = number(r, b.wallHeight());
+                b.rounded = false;
+                b.correct(high <= 6 ? high * 16 : high, r.length > 3 ? r[3].equals("flat") : b.flat);
+                if (r.length > 7) try {
+                    b.addFloor(Integer.parseInt(r[4]), Integer.parseInt(r[5]), Integer.parseInt(r[6]), Integer.parseInt(r[7]));
+                } catch (NumberFormatException e) {
+                    // A typing mistake in the player's own file just means no extra floor.
+                }
+            }
+            default -> { }
+        }
     }
     GameMap.Kind kind(String tile, GameMap.Kind guess) {
         String[] r = rules.get(tile);

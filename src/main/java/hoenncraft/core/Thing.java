@@ -11,17 +11,19 @@ import java.util.Map;
  * and from above at once: a point z pixels down the floor and h pixels up is drawn at row z - h. Knowing how tall the
  * front is, that can be undone exactly: the front stands up and the rest becomes the top.
  */
-final class Thing {
+class Thing {
     enum Form { FLAT, WALL, STAND, ROUND, BOX }
     record Spot(int x, int z, int level) { }
 
     /** Size in tiles, and the joined picture in pixels. */
     final int wide, deep, w, h;
     final int[] px;
-    private final int[][] tiles;
+    protected final int[][] tiles;
     final String name;
     Form form = Form.BOX;
     int front;
+    /** A gateway: whatever is above the opening hangs between the two sides. */
+    boolean arch;
     int uses;
 
     /** @param tiles pictures by z * wide + x, null where the object has no tile */
@@ -48,11 +50,11 @@ final class Thing {
         return "0".repeat(5 - s.length()) + s;
     }
 
-    private boolean drawn(int x, int y) { return x >= 0 && y >= 0 && x < w && y < h && px[y * w + x] != 0; }
-    private static int light(int c) { return ((c >> 16 & 255) * 3 + (c >> 8 & 255) * 6 + (c & 255)) / 10; }
+    protected boolean drawn(int x, int y) { return x >= 0 && y >= 0 && x < w && y < h && px[y * w + x] != 0; }
+    protected static int light(int c) { return ((c >> 16 & 255) * 3 + (c >> 8 & 255) * 6 + (c & 255)) / 10; }
 
-    private int first() { for (int i = 0; i < px.length; i++) if (px[i] != 0) return i / w; return 0; }
-    private int last() { for (int i = px.length - 1; i >= 0; i--) if (px[i] != 0) return i / w + 1; return h; }
+    protected int first() { for (int i = 0; i < px.length; i++) if (px[i] != 0) return i / w; return 0; }
+    protected int last() { for (int i = px.length - 1; i >= 0; i--) if (px[i] != 0) return i / w + 1; return h; }
 
     /**
      * Finds where the front ends and the top begins: a clear line across the object, usually with a darker front.
@@ -95,17 +97,6 @@ final class Thing {
             if (score > best) { best = score; front = s; }
         }
         if (best < 0.35) front = Math.max(min, Math.min(max, tall ? size - 5 : size <= 18 ? size / 2 : 10));
-    }
-
-    /** How many rows of tiles the front wall takes up: everything below the dark line under the edge of the roof. */
-    int wallRows(int otherwise) {
-        int bottom = last();
-        for (int y = bottom - 15; y > 3; y--) {
-            int n = 0, dark = 0;
-            for (int x = 0; x < w; x++) if (drawn(x, y)) { n++; if (light(px[y * w + x]) < 100) dark++; }
-            if (n >= w * 3 / 5 && dark * 10 >= n * 8) return Math.max(1, Math.min(deep, (int) Math.round((bottom - y - 1) / 16.0 + 0.2)));
-        }
-        return otherwise;
     }
 
     /** Shelves, lockers and statues that stand free in a room: one tile wide and two tall, without legs. */
@@ -230,6 +221,12 @@ final class Thing {
             for (int x = 1; x < w; x++) lift(low, base, x - 1, x);
             for (int x = w - 2; x >= 0; x--) lift(low, base, x + 1, x);
         }
+        if (arch) {
+            int[] left = new int[w], right = new int[w];
+            for (int x = 0; x < w; x++) left[x] = Math.max(low[x], x > 0 ? left[x - 1] : 0);
+            for (int x = w - 1; x >= 0; x--) right[x] = Math.max(low[x], x < w - 1 ? right[x + 1] : 0);
+            for (int x = 0; x < w; x++) if (low[x] >= 0) base[x] = Math.max(base[x], Math.min(left[x], right[x]));
+        }
         // Nothing meets the floor further down than the lowest point of the whole object.
         int bottom = last();
         for (int x = 0; x < w; x++) base[x] = Math.min(base[x], bottom);
@@ -246,21 +243,43 @@ final class Thing {
     // ---- building the model ----
 
     private Map<Spot, List<String>> out;
-    private Map<Spot, List<Integer>> used;
+    private Map<Spot, List<int[]>> used;
 
     Map<Spot, Piece> pieces() {
-        out = new LinkedHashMap<>();
-        used = new LinkedHashMap<>();
+        begin();
         if (form == Form.STAND) stand();
         else if (form == Form.ROUND) round();
         else if (form == Form.BOX) solid();
+        return finish();
+    }
+    protected void begin() {
+        out = new LinkedHashMap<>();
+        used = new LinkedHashMap<>();
+    }
+    protected Map<Spot, Piece> finish() {
         Map<Spot, Piece> result = new LinkedHashMap<>();
-        out.forEach((spot, parts) -> {
-            List<int[]> pictures = new ArrayList<>();
-            for (int t : used.get(spot)) pictures.add(Pixels.fill(tiles[t]));
-            result.put(spot, new Piece(String.join(",", parts), pictures));
-        });
+        out.forEach((spot, parts) -> result.put(spot, new Piece(String.join(",", parts), used.get(spot))));
         return result;
+    }
+    private final Map<Integer, int[]> filled = new java.util.HashMap<>();
+    private int[] picture(int tile) { return filled.computeIfAbsent(tile, t -> Pixels.fill(tiles[t])); }
+
+    /** See-through pixels that are connected to the edge of the picture; others are holes, such as a dark screen. */
+    private boolean[] outside() {
+        boolean[] out = new boolean[w * h];
+        int[] queue = new int[w * h];
+        int n = 0;
+        for (int i = 0; i < out.length; i++) {
+            int x = i % w, y = i / w;
+            if ((x == 0 || y == 0 || x == w - 1 || y == h - 1) && px[i] == 0) { out[i] = true; queue[n++] = i; }
+        }
+        for (int q = 0; q < n; q++) for (int k = 0; k < 4; k++) {
+            int x = queue[q] % w + (k == 0 ? 1 : k == 1 ? -1 : 0), y = queue[q] / w + (k == 2 ? 1 : k == 3 ? -1 : 0), j = y * w + x;
+            if (x < 0 || y < 0 || x >= w || y >= h || out[j] || px[j] != 0) continue;
+            out[j] = true;
+            queue[n++] = j;
+        }
+        return out;
     }
 
     private void solid() {
@@ -268,19 +287,27 @@ final class Thing {
         // The solid part, seen from above: which columns of space are filled, all up to the height of the front.
         int f = front;
         boolean[] full = new boolean[w * h];
-        int[] gap = new int[w];
+        // Where the part that fills a spot meets the floor. A counter with two arms has two parts in the same column.
+        int[] foot = new int[w * h];
+        boolean[] outside = outside();
+        int[] gap = new int[w * h];
         for (int x = 0; x < w; x++) {
             if (base[x] < 0) continue;
-            int lowest = -1;
-            for (int y = h - 1; y >= 0 && lowest < 0; y--) if (drawn(x, y)) lowest = y + 1;
-            gap[x] = Math.min(f - 1, Math.max(0, base[x] - lowest));
-            boolean any = false;
-            for (int y = 0; y < base[x] - f; y++) if (drawn(x, y)) { full[(y + f) * w + x] = true; any = true; }
-            if (!any) for (int z = Math.max(0, base[x] - 3); z < base[x]; z++) full[z * w + x] = true;
-            // No holes between the top and the front.
-            int start = -1;
-            for (int z = 0; z < base[x]; z++) if (full[z * w + x]) { start = z; break; }
-            for (int z = Math.max(0, start); z < base[x]; z++) full[z * w + x] = true;
+            int end = base[x];
+            for (boolean lowest = true; end > 0; lowest = false) {
+                int bottom = end;
+                while (bottom > 0 && !drawn(x, bottom - 1)) bottom--;
+                if (bottom == 0) break;
+                if (!lowest) end = bottom;
+                int start = bottom, empty = 0;
+                for (int y = bottom - 1; y >= 0; y--) {
+                    if (drawn(x, y)) { start = y; empty = 0; }
+                    else if (++empty >= (outside[y * w + x] ? 8 : 16) && bottom - start > f + 2) break;
+                }
+                int under = lowest ? Math.min(f - 1, end - bottom) : 0, z0 = Math.min(start + f, end - 3);
+                for (int z = Math.max(0, z0); z < end; z++) { full[z * w + x] = true; foot[z * w + x] = end; gap[z * w + x] = under; }
+                end = Math.max(0, Math.min(start, z0));
+            }
         }
         // Top
         boolean[] done = new boolean[w * h];
@@ -298,25 +325,25 @@ final class Thing {
         for (int x = 0; x < w; x++) for (int z = 0; z < h; z++) {
             if (!full[z * w + x]) continue;
             if (z + 1 == h || !full[(z + 1) * w + x]) {
-                if (x % 16 == 0 || !full[z * w + x - 1] || z + 1 < h && full[(z + 1) * w + x - 1] || gap[x - 1] != gap[x] || base[x - 1] != base[x]) {
+                if (x % 16 == 0 || !full[z * w + x - 1] || z + 1 < h && full[(z + 1) * w + x - 1] || gap[z * w + x - 1] != gap[z * w + x] || foot[z * w + x - 1] != foot[z * w + x]) {
                     int x1 = x + 1;
-                    while (x1 % 16 != 0 && x1 < w && full[z * w + x1] && !(z + 1 < h && full[(z + 1) * w + x1]) && gap[x1] == gap[x] && base[x1] == base[x]) x1++;
-                    upright("south", x, x1, z + 1, z + 1, gap[x], f, base[x], x, x1);
+                    while (x1 % 16 != 0 && x1 < w && full[z * w + x1] && !(z + 1 < h && full[(z + 1) * w + x1]) && gap[z * w + x1] == gap[z * w + x] && foot[z * w + x1] == foot[z * w + x]) x1++;
+                    upright("south", x, x1, z + 1, z + 1, gap[z * w + x], f, foot[z * w + x], x, x1);
                 }
             }
             if (z == 0 || !full[(z - 1) * w + x]) {
-                if (x % 16 == 0 || !full[z * w + x - 1] || z > 0 && full[(z - 1) * w + x - 1] || base[x - 1] != base[x]) {
+                if (x % 16 == 0 || !full[z * w + x - 1] || z > 0 && full[(z - 1) * w + x - 1] || foot[z * w + x - 1] != foot[z * w + x]) {
                     int x1 = x + 1;
-                    while (x1 % 16 != 0 && x1 < w && full[z * w + x1] && !(z > 0 && full[(z - 1) * w + x1]) && base[x1] == base[x]) x1++;
-                    upright("north", x, x1, z, z, 0, f, base[x], x1, x);
+                    while (x1 % 16 != 0 && x1 < w && full[z * w + x1] && !(z > 0 && full[(z - 1) * w + x1]) && foot[z * w + x1] == foot[z * w + x]) x1++;
+                    upright("north", x, x1, z, z, 0, f, foot[z * w + x], x1, x);
                 }
             }
             for (int d = -1; d <= 1; d += 2) {
                 if (!open(full, x + d, z)) continue;
-                if (z % 16 != 0 && full[(z - 1) * w + x] && open(full, x + d, z - 1)) continue;
+                if (z % 16 != 0 && full[(z - 1) * w + x] && foot[(z - 1) * w + x] == foot[z * w + x] && open(full, x + d, z - 1)) continue;
                 int z1 = z + 1;
-                while (z1 % 16 != 0 && z1 < h && full[z1 * w + x] && open(full, x + d, z1)) z1++;
-                upright(d < 0 ? "west" : "east", d < 0 ? x : x + 1, d < 0 ? x : x + 1, z, z1, gap[x], f, base[x], x, x + 1);
+                while (z1 % 16 != 0 && z1 < h && full[z1 * w + x] && foot[z1 * w + x] == foot[z * w + x] && open(full, x + d, z1)) z1++;
+                upright(d < 0 ? "west" : "east", d < 0 ? x : x + 1, d < 0 ? x : x + 1, z, z1, gap[z * w + x], f, foot[z * w + x], x, x + 1);
             }
         }
     }
@@ -345,7 +372,7 @@ final class Thing {
     }
 
     /** A standing side from height lo to hi, cut wherever a new tile or a new level begins. */
-    private void upright(String face, int x0, int x1, int z0, int z1, int lo, int hi, int base, int u0, int u1) {
+    protected void upright(String face, int x0, int x1, int z0, int z1, int lo, int hi, int base, int u0, int u1) {
         for (int a = lo; a < hi; ) {
             int b = a + 1;
             while (b < hi && b % 16 != 0 && (base - b) % 16 != 0) b++;
@@ -354,30 +381,36 @@ final class Thing {
         }
     }
 
-    private void quad(String face, int x0, int x1, int y0, int y1, int z0, int z1, int u0, int v0, int u1, int v1) {
+    protected void quad(String face, int x0, int x1, int y0, int y1, int z0, int z1, int u0, int v0, int u1, int v1) {
         int cx = (face.equals("east") ? x1 - 1 : x0) >> 4, cz = (face.equals("south") ? z1 - 1 : z0) >> 4;
         int level = (face.equals("up") ? y1 - 1 : y0) >> 4;
         int tx = Math.min(wide - 1, Math.min(u0, u1) >> 4), ty = Math.max(0, Math.min(deep - 1, v0 >> 4));
         if (tiles[ty * wide + tx] == null) {
-            // The picture ends here; borrow the nearest tile of the object in the same column.
-            for (int d = 1; d < deep; d++) for (int s = -1; s <= 1; s += 2) {
-                int t = ty + d * s;
-                if (t < 0 || t >= deep || tiles[t * wide + tx] == null || tiles[ty * wide + tx] != null) continue;
-                v0 = v0 - ty * 16 + t * 16;
-                v1 = v1 - ty * 16 + t * 16;
-                ty = t;
+            // The picture ends here; carry on with the last row of the nearest tile in the same column.
+            int near = -1;
+            for (int d = 1; d < deep && near < 0; d++) {
+                if (ty + d < deep && tiles[(ty + d) * wide + tx] != null) near = ty + d;
+                else if (ty - d >= 0 && tiles[(ty - d) * wide + tx] != null) near = ty - d;
             }
-            if (tiles[ty * wide + tx] == null) return;
+            if (near < 0) return;
+            v0 = near > ty ? near * 16 : near * 16 + 15;
+            v1 = v0 + 1;
+            ty = near;
         }
+        emit(face, x0, x1, y0, y1, z0, z1, cx, cz, level, new int[] {u0 - tx * 16, v0 - ty * 16, u1 - tx * 16, v1 - ty * 16}, picture(ty * wide + tx));
+    }
+
+    /** One rectangle with a texture of its own. */
+    protected void emit(String face, int x0, int x1, int y0, int y1, int z0, int z1, int cx, int cz, int level, int[] uv, int[] texture) {
         Spot spot = new Spot(cx, cz, level);
-        List<Integer> pictures = used.computeIfAbsent(spot, k -> new ArrayList<>());
-        int tile = ty * wide + tx;
-        if (!pictures.contains(tile)) pictures.add(tile);
-        int[] uv = {u0 - tx * 16, v0 - ty * 16, u1 - tx * 16, v1 - ty * 16};
+        List<int[]> pictures = used.computeIfAbsent(spot, k -> new ArrayList<>());
+        int t = 0;
+        while (t < pictures.size() && pictures.get(t) != texture) t++;
+        if (t == pictures.size()) pictures.add(texture);
         for (int i = 0; i < 4; i++) uv[i] = Math.max(0, Math.min(16, uv[i]));
         int ox = cx * 16, oz = cz * 16, oy = level * 16;
         out.computeIfAbsent(spot, k -> new ArrayList<>()).add("{\"from\":[" + (x0 - ox) * 2 + "," + (y0 - oy) * 2 + "," + (z0 - oz) * 2
             + "],\"to\":[" + (x1 - ox) * 2 + "," + (y1 - oy) * 2 + "," + (z1 - oz) * 2 + "],\"faces\":{\"" + face + "\":{\"uv\":"
-            + Arrays.toString(uv) + ",\"texture\":\"#t" + pictures.indexOf(tile) + "\"}}}");
+            + Arrays.toString(uv) + ",\"texture\":\"#t" + t + "\"}}}");
     }
 }

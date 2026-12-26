@@ -2,3 +2,116 @@
 ZURQ6 stand   # gold statue
 2ULS5 stand   # red statue
 CCW4T stand   # drinking fountain
+# Gateways
+35VU2 arch
+639UG arch
+SCZGJ arch
+TM3WN arch
+42KHF arch
+90JZD arch
+A8YCC arch
+FKX07 arch
+L54CO arch
+SHU40 arch
+MP26O arch
+# Statues, plants, bicycles and other things that are thin
+3VZE3 stand
+CSO6G stand
+E51AH stand
+13FKN stand
+3RB1Q stand
+AP9OC stand
+CAOL1 stand
+VNPAN stand
+6OGX9 stand
+HAANO stand
+P3F4P stand
+ZTLKS stand
+HSOVN stand
+O8E02 stand
+VEXF2 stand
+J2B0G stand
+UHDW5 stand
+QGTIQ stand
+61EDL stand
+1HPMG stand
+KTUF9 stand
+MTANR stand
+SB9SB stand
+# Lying down: benches, beds and tables seen end on
+WP39A box 5
+IJE6S box 5
+GTUMF box 5
+QQAEI box 5
+0SY8U box 10
+T0NDX box 10
+SDC4L box 10
+ZNNU3 box 10
+STVDH box 10
+25WT7 box 10
+XNFA3 box 9
+3Y45H box 8
+7QX64 box 8
+LOIJ9 box 8
+5G2I7 box 7
+6UB4N box 7
+UHMD3 box 4
+UNKAY box 4
+Y0N82 box 4
+5UE3B box 11
+ARIA4 box 11
+76GN0 box 12
+SLVZS box 3
+RELYQ box 3
+I6BWR box 3
+DUC1X box 3
+RT9O2 box 3
+09JK5 box 3
+RY7V8 box 3
+THBYV box 3
+1V4PJ box 3
+AFMDQ box 3
+43JAG box 3
+6JZIH box 3
+32554 box 3
+2U1ZX box 3
+KPQDN box 9
+5SUCH box 4
+LS135 box 4
+IRQSB box 11
+J1BNX box 11
+SPQOU box 12
+FLYI8 box 10
+KKXB1 box 12
+HCTIX box 10
+MXMHC box 10
+XFNPR box 8
+X6DQI box 14
+XZN2H box 14
+UYPH4 box 3
+VFQOQ box 8
+ZHLU0 box 8
+QAAWG box 10
+WD599 box 10
+WWE7W box 11
+W6U0I box 6
+CD15E box 6
+R55OM box 10
+R8UW9 box 8
+SBYC1 box 14
+RNRBV box 11
+RNTFH box 10
+# Standing up: cupboards and shelves
+WZ074 box 43
+IGJDC box 26
+9RSRD box 24
+Y80EP box 24
+# Buildings
+74WBZ house 47 flat
+VH9E2 house 32 flat
+QE08M house 32 flat
+NWS55 house 54 sloping
+XNANR house 24 sloping 17 63 71 80
+ZQDFT front
+KBKZH front
+QNFRO round

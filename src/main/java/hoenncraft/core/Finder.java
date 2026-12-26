@@ -23,6 +23,19 @@ final class Finder {
     final List<String> failed = new ArrayList<>();
     private final Map<String, Map<Thing.Spot, Piece>> models = new HashMap<>();
 
+    private final Map<String, Map<Thing.Spot, Piece>> buildings = new HashMap<>();
+    /** The model of a building, made once for all the places where it stands. */
+    Map<Thing.Spot, Piece> raise(Building b, int over) {
+        return buildings.computeIfAbsent(b.name + over + ' ' + b.eave + b.flat, k -> {
+            try {
+                return b.raise();
+            } catch (RuntimeException e) {
+                failed.add(b.name + " (" + e + ")");
+                return Map.of();
+            }
+        });
+    }
+
     Finder(List<GameMap> maps, Rules rules) {
         this.rules = rules;
         // Towns share many rooms, and one room copied sixteen times is still only one example.

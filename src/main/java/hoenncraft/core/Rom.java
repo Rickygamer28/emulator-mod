@@ -28,6 +28,7 @@ public final class Rom {
 
     public String gameCode() { return new String(d, 0xAC, 4, StandardCharsets.ISO_8859_1); }
 
+    boolean inside(int o) { return o > 0 && o < d.length; }
     public int u8(int o) { return o >= 0 && o < d.length ? d[o] & 0xFF : 0; }
     public int u16(int o) { return u8(o) | u8(o + 1) << 8; }
     public int s16(int o) { return (short) u16(o); }

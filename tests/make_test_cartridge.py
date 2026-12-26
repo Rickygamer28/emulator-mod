@@ -110,9 +110,13 @@ T, S = tileset(0), tileset(1)
 # ---- maps: letter -> (tile, blocked, elevation)
 K = {'.': ('grass', 0, 3), 'g': ('tall', 0, 3), 'p': ('path', 0, 3), '~': ('water', 0, 1), 'C': ('cliff', 1, 0), 'h': ('grass', 0, 4), 's': ('path', 0, 0),
      'S': ('sign', 1, 0), 'L': ('ledge', 1, 3), 'f': ('floor', 0, 3), 'M': ('mat', 0, 3)}
-def enc(t): return bytes(0 if c == ' ' else 0xBB+ord(c)-65 if c.isupper() else 0xD5+ord(c)-97 for c in t)+b'\xff'
+SIGNS = {' ': b'\0', '\n': b'\xfe', '\f': b'\xfb', '!': b'\xab', '?': b'\xac', '.': b'\xad', "'": b'\xb4', ',': b'\xb8', '@': b'\xfd\x01', '#': b'\xfd\x02'}
+def enc(t): return b''.join(SIGNS[c] if c in SIGNS else bytes([0xA1+ord(c)-48 if c.isdigit() else 0xBB+ord(c)-65 if c.isupper() else 0xD5+ord(c)-97]) for c in t)+b'\xff'
 def script(t): return put(b'\x0f\x00'+P(put(enc(t)))+b'\x09\x03\x02')
-def mp(rows, typ, warps=[], conns=[], signs=[]):
+H = lambda *v: struct.pack('<%dH' % len(v), *v)
+def person(i, gfx, x, y, move, script, flag=0, trainer=0, sight=0):
+    return struct.pack('<BBBxhhBBHHH', i, gfx, 0, x, y, 3, move, 0x11, trainer, sight)+P(script)+H(flag, 0)
+def mp(rows, typ, warps=[], conns=[], signs=[], people=[], triggers=[], scripts={}):
     assert len({len(r) for r in rows}) == 1
     cells = []
     for y, r in enumerate(rows):
@@ -139,9 +143,27 @@ def mp(rows, typ, warps=[], conns=[], signs=[]):
     lay = put(struct.pack('<ii', len(rows[0]), len(rows))+P(bd)+P(put(struct.pack('<%dH' % len(cells), *cells)))+P(T)+P(S))
     w = put(b''.join(struct.pack('<hhBBBB', x, y, 0, i, n, g) for x, y, i, n, g in warps) or b'\0')
     bg = put(b''.join(struct.pack('<HHBBxx', x, y, 0, 0)+P(script(t)) for x, y, t in signs) or b'\0')
-    ev = put(bytes([0, len(warps), 0, len(signs)])+P(0)+P(w)+P(0)+P(bg))
+    pe = put(b''.join(people) or b'\0')
+    tr = put(b''.join(struct.pack('<hhBxHHxx', x, y, 3, var, val)+P(s) for x, y, var, val, s in triggers) or b'\0')
+    ms = put(b''.join(bytes([k])+P(s) for k, s in scripts.items())+b'\0', 1)
+    ev = put(bytes([len(people), len(warps), len(triggers), len(signs)])+P(pe)+P(w)+P(tr)+P(bg))
     co = put(struct.pack('<i', len(conns))+P(put(b''.join(struct.pack('<BxxxiBBxx', *k) for k in conns)))) if conns else 0
-    return put(P(lay)+P(ev)+P(0)+P(co)+bytes(7)+bytes([typ])+bytes(4))
+    return put(P(lay)+P(ev)+P(ms)+P(co)+bytes(7)+bytes([typ])+bytes(4))
+
+# ---- a tiny story of its own, in the game's script language
+msg = lambda text, std=2: b'\x0f\0'+P(put(enc(text), 1))+bytes([9, std])
+END, REL = b'\x02', b'\x6b\x02'
+steps = lambda *s: put(bytes(s)+b'\xfe', 1)
+talk = put(b'\x6a\x5a'+msg('Hello @!\fNice weather today.', 4)+b'\x29'+H(0x120)+REL, 1)
+ask = put(b'\x6a\x5a'+msg('Do you like towns?', 5)+b'\x21'+H(0x800D, 1)+b'\x06\x01'+P(put(msg('So do I!', 4)+REL, 1))+msg('What a pity.', 4)+REL, 1)
+rival = put(b'\x5c\x02'+H(1, 0)+P(put(enc('Fight me!'), 1))+P(put(enc('I lost...'), 1))+P(put(msg('You are strong, @.', 4)+b'\x16'+H(0x4050, 2)+REL, 1))+msg('We fought already.', 4)+REL, 1)
+ball = put(b'\x1a'+H(0x8000, 13)+b'\x1a'+H(0x8001, 1)+b'\x09\x01'+END, 1)
+nurse = put(b'\x6a\x5a'+msg('I heal your team.', 4)+b'\x25'+H(0)+b'\x28'+H(12)+msg('All done!', 4)+REL, 1)
+shop = put(b'\x6a\x5a\x86'+P(put(H(4, 13, 0), 2))+REL, 1)
+gift = put(b'\x6a\x5a\x79'+H(277)+b'\x05'+H(0)+bytes(9)+b'\x29'+H(0x860)+msg('Take good care of it!', 4)+REL, 1)
+walk = put(b'\x69\x4f'+H(1)+P(steps(0x0A, 0x0A, 0x56, 0x0B, 0x0B))+b'\x51'+H(0)+msg('Watch out!', 4)+b'\x4f'+H(255)+P(steps(0x0A, 0x03))+b'\x51'+H(0)+b'\x16'+H(0x4060, 1)+REL, 1)
+arrive = put(b'\x29'+H(0x86F)+b'\x2b'+H(0x121)+b'\x07\0'+P(put(b'\x65'+H(2)+b'\x07\x03', 1))+b'\xa2'+H(12, 7, 0, 1)+END, 1)
+people = [person(1, 1, 7, 8, 9, talk), person(2, 1, 10, 13, 1, ask), person(3, 2, 15, 9, 8, rival, 0, 1, 3), person(4, 0, 4, 13, 0, ball, 0x3E8), person(5, 1, 12, 8, 8, gift), person(6, 1, 13, 8, 8, talk, 0x122)]
 town = mp(["TTTTTTTTTTTTTTTTTTTT",
            "TTTTTTTTTTTTTTTTTTTT",
            "TT.HHHHH......hhhhTT",
@@ -157,11 +179,71 @@ town = mp(["TTTTTTTTTTTTTTTTTTTT",
            "TT.....LLLLLLLLL..TT",
            "TT..............T.TT",
            "TTTTTTTTTTTTTTTTTTTT",
-           "TTTTTTTTTTTTTTTTTTTT"], 1, [(5, 6, 0, 0, 1)], [(4, 4, 0, 8)], [(9, 6, 'Test Town')])
-route = mp(["TTTTTTTTTT", "TTTTTTTTTT", "TTggggggTT", "TTgggg..TT", "..........", "..........", "TT.~~~..TT", "TT.~~~..TT", "TTTTTTTTTT", "TTTTTTTTTT"], 3, [], [(3, -4, 0, 9)])
-room = mp(["WWWWWWWWWW", "WWWUUWWWWW", "fffUUfffff", "fBBffffNNl", "fBBffffNNP", "fffffffNNx", "ffffffffff", "ffffMfffff"], 8, [(4, 7, 0, 9, 0)])
+           "TTTTTTTTTTTTTTTTTTTT"], 1, [(5, 6, 0, 0, 1)], [(4, 4, 0, 8)], [(9, 6, 'Test Town')], people, [(5, 9, 0x4060, 0, walk)], {3: arrive})
+route = mp(["TTTTTTTTTT", "TTTTTTTTTT", "TTggggggTT", "TTgggg..TT", "..........", "..........", "TT.~~~..TT", "TT.~~~..TT", "TTTTTTTTTT", "TTTTTTTTTT"], 3, [], [(3, -4, 0, 9)], triggers=[(1, 4, 0x4060, 0, put(b'\x69'+msg('The route begins here.', 4)+b'\x16'+H(0x4060, 1)+REL, 1))])
+room = mp(["WWWWWWWWWW", "WWWUUWWWWW", "fffUUfffff", "fBBffffNNl", "fBBffffNNP", "fffffffNNx", "ffffffffff", "ffffMfffff"], 8, [(4, 7, 0, 9, 0)], people=[person(1, 1, 6, 3, 8, nurse), person(2, 2, 7, 6, 8, shop)])
 lift = mp(["WWWW", "WWWW", "ffff", "fMff"], 8, [(1, 3, 0, 127, 127)])
 groups = [[mp(["...", "...", "..."], 3) for _ in range(8)]+[route, town], [room, lift]]+[[mp(["ff", "ff"], 8)] for _ in range(32)]
+
+# ---- the lists that the story needs, where the English game keeps them
+assert pos < 0x1DC000
+def fix(at, b): rom[at:at+len(b)] = b
+name = lambda t, n: enc(t).ljust(n, b'\xff')[:n]
+npc = put(b'\x6a\x5a\x67'+P(0)+b'\x66\x6d\x6c\x03', 1)
+plainbox = put(b'\x67'+P(0)+b'\x66\x6d\x03', 1)
+yesno = put(b'\x67'+P(0)+b'\x66\x6e\x14\x08\x03', 1)
+found = put(b'\x69\x80\0'+H(0x8000)+b'\x44'+H(0x8000, 0x8001)+b'\x53'+H(0x800F)+msg('@ found one #!', 4)+b'\x6b\x03', 1)
+nothing = put(b'\x03', 1)
+fix(0x1DC2A0, b''.join(map(P, [found, found, npc, npc, plainbox, yesno, plainbox, nothing, nothing, plainbox, plainbox])))
+fix(0x2715DE, b'\x29'+H(0x122)+b'\x8a\x01\x01\x05\x02')
+fix(0x30FCD4, b''.join(name(n, 13) for n in ['', 'TESTER']))
+team = put(struct.pack('<HBxHH', 0, 2, 286, 0))
+fix(0x310030, bytes(40)+bytes([0, 1, 0, 0])+name('Sam', 12)+bytes(8)+bytes(4)+struct.pack('<I', 1)+bytes([1, 0, 0, 0])+P(team))
+fix(0x31AEB8, bytes([1, 6, 0, 0]))
+for n, text, dex in [(0, 'NONE', 0), (1, 'BULBASAUR', 1), (277, 'TREECKO', 252), (280, 'TORCHIC', 255), (283, 'MUDKIP', 258), (286, 'POOCHYENA', 261), (288, 'ZIGZAGOON', 263), (118, 'GOLDEEN', 118)]:
+    fix(0x3185C8+n*11, name(text, 11))
+    if n: fix(0x31DC82+(n-1)*2, H(dex))
+fix(0x5B1DF8, H(277, 280, 283))
+fix(0x31977C+15*13, name('CUT', 13))
+fix(0x616040+50*2, H(15))
+about = put(enc('A useful thing.'), 1)
+for n, text, cost, pocket in [(0, 'NONE', 0, 1), (1, 'MASTER BALL', 0, 2), (4, 'POKE BALL', 200, 2), (13, 'POTION', 300, 1), (133, 'CHERI BERRY', 20, 4), (339, 'HM01', 0, 3), (259, 'MACH BIKE', 0, 5)]:
+    fix(0x5839A0+n*44, name(text, 14)+H(n, cost)+bytes(2)+P(about)+bytes([0, 0, pocket, 0])+bytes(16))
+fix(0x5055CD, bytes([1, 1, 1, 1, 1, 1, 1, 2, 1, 3, 4]).ljust(81, b'\1'))
+fix(0x58B760, (P(put(P(put(enc('Yes'), 1))+P(0)+P(put(enc('No'), 1))+P(0)))+bytes([2, 0, 0, 0]))*114)
+fix(0x59F53C, struct.pack('<bbhh', 0, 9, 5, 7)*22)
+fix(0x58A670, name('CHERI', 7))
+def slots(*mons): return put(b''.join(struct.pack('<BBH', *m) for m in mons))
+grass = put(bytes([20, 0, 0, 0])+P(slots(*[(2, 3, 288 if i % 2 else 286) for i in range(12)])))
+sea = put(bytes([4, 0, 0, 0])+P(slots(*[(5, 10, 118)]*5)))
+fix(0x552D48, bytes([0, 9, 0, 0])+P(grass)+P(sea)+P(0)+P(0)+bytes([0, 8, 0, 0])+P(grass)+P(sea)+P(0)+P(0)+b'\xff\xff')
+# people: seen from the front, the back and the side, standing and in two steps
+def someone(view, step, shirt):
+    def px(x, y):
+        y -= 8
+        d = abs(x-7.5)
+        if y < 0 or y > 23: return 0
+        if y < 11:
+            if d > (3 if y in (0, 10) else 5 if y in (1, 9) else 6.5): return 0
+            if d > (2 if y in (0, 10) else 4 if y in (1, 9) else 5.6) or y == 0: return 1
+            if view == 0: return 3 if y < 5 else 1 if y == 7 and x in (5, 10) else 2
+            if view == 1: return 3
+            return 3 if y < 5 or x > 8 else 1 if y == 7 and x == 4 else 2
+        if y < 18: return 0 if d > (5 if view < 2 else 3) else 1 if d > (4 if view < 2 else 2) else 2 if d > 3 and view < 2 and y > 15 else shirt
+        leg = (x < 8) if view < 2 else (x > 7)
+        if step and leg == (step == 1) and y > 21: return 0
+        return 0 if d > 3.6 or view < 2 and d < 1 and y > 19 else 1 if d > 2.6 or y == 23 else 6
+    return px
+def sheet(fn, w, h): return b''.join(bytes(fn(tx*8+i % 8, ty*8+i//8) | fn(tx*8+i % 8+1, ty*8+i//8) << 4 for i in range(0, 64, 2)) for ty in range(h//8) for tx in range(w//8))
+cmd = lambda f, flip=0: struct.pack('<hBB', f, 8 | flip << 6, 0)
+anims = [put(cmd(f)+struct.pack('<hh', -2, 0)) for f in (0, 1, 2)]+[put(cmd(2, 1)+struct.pack('<hh', -2, 0))]+[put(cmd(3+k*2)+cmd(k)+cmd(4+k*2)+cmd(k)+struct.pack('<hh', -2, 0)) for k in range(3)]
+anims = put(b''.join(map(P, anims+[anims[6]])))
+def figure(w, h, pics, thing=0): return put(H(1, 0x1100, 0, w*h//2)+struct.pack('<hhBBxx', w, h, thing << 6, 0)+P(0)+P(0)+P(anims)+P(put(b''.join(P(put(p))+H(len(p), 0) for p in pics)))+P(0))
+folk = [figure(16, 32, [sheet(someone(v, 0, s), 16, 32) for v in range(3)]+[sheet(someone(v, k, s), 16, 32) for v in range(3) for k in (1, 2)]) for s in (4, 5)]
+marble = figure(16, 16, [sheet(lambda x, y: 0 if (x-7.5)**2+(y-9.5)**2 > 25 else 1 if (x-7.5)**2+(y-9.5)**2 > 17 or y == 9 else 4 if y < 9 else 7, 16, 16)], 1)
+fix(0x505620, b''.join(P(marble if n in (0, 59) else folk[n % 2]) for n in range(239)))
+fix(0x50BBC8, P(put(H(*map(rgb, [0, 0x202030, 0xF8D0A8, 0x885028, 0xD84040, 0x4070D0, 0x405080, 0xF8F8F8]+[0]*8))))+H(0x1100, 0)+(P(0)+H(0, 0))*35)
+assert pos < 0x1DC000
 moved = 'moved' in sys.argv[2:]
 pos = (pos+3)//4*4
 pos = pos+0x1234 if moved else 0x486578-4*sum(map(len, groups))

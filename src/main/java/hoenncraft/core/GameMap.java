@@ -53,6 +53,9 @@ public final class GameMap {
     final String[] text;
     final boolean[] blocked;
     final int[] elevation;
+    public final Events events;
+    /** The number of the song that plays here. */
+    public final int music;
 
     GameMap(Rom rom, Tiles tiles, Rules rules, int group, int num, int header) {
         this.rules = rules;
@@ -107,6 +110,8 @@ public final class GameMap {
             if (i >= 0 && Behaviour.isWarp(behaviour[i])) { blocked[i] = false; kind[i] = Kind.GROUND; }
         }
         readSigns(rom, rom.ptr(header + 4));
+        events = new Events(rom, header);
+        music = rom.u16(header + 0x10);
     }
 
     /** Second step, once the whole game has been counted: decide what everything is. */
@@ -292,6 +297,10 @@ public final class GameMap {
         int i = index(x, z);
         return i >= 0 && !blocked[i] && kind[i] != Kind.VOID && kind[i] != Kind.WATER;
     }
+    /** The game's own number for what a tile does, or -1 outside the map. */
+    public int behaviour(int x, int z) { int i = index(x, z); return i < 0 ? -1 : behaviour[i]; }
+    public boolean isOpenWater(int x, int z) { int i = index(x, z); return i >= 0 && !blocked[i] && Behaviour.isWater(behaviour[i]); }
+    public int key() { return group << 8 | num; }
     public boolean isWarpCell(int x, int z) {
         int i = index(x, z);
         return i >= 0 && Behaviour.isWarp(behaviour[i]);

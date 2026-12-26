@@ -4,9 +4,13 @@ import com.mojang.logging.LogUtils;
 import com.mojang.serialization.MapCodec;
 import hoenncraft.core.Art;
 import hoenncraft.core.World;
+import hoenncraft.story.Actor;
+import hoenncraft.story.Adventure;
+import hoenncraft.story.Net;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.function.Supplier;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
@@ -18,6 +22,9 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -28,10 +35,13 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import org.slf4j.Logger;
 
@@ -46,6 +56,9 @@ public final class HoennCraft {
         DeferredRegister.create(Registries.CHUNK_GENERATOR, ID);
 
     private static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(ID);
+    private static final DeferredRegister<EntityType<?>> ENTITIES = DeferredRegister.create(Registries.ENTITY_TYPE, ID);
+    public static final Supplier<EntityType<Actor>> ACTOR = ENTITIES.register("actor",
+        () -> EntityType.Builder.of(Actor::new, MobCategory.MISC).sized(1.7F, 2.2F).clientTrackingRange(6).updateInterval(1).build("actor"));
     private static final ResourceLocation STEP = ResourceLocation.fromNamespaceAndPath(ID, "hoenn_stairs");
 
     private static final ResourceLocation PACE = ResourceLocation.fromNamespaceAndPath(ID, "hoenn_pace");
@@ -61,6 +74,12 @@ public final class HoennCraft {
         for (Art.Family family : Art.Family.values())
             for (int i = 0; i < family.blocks; i++) BLOCKS.register(family.id(i), () -> new TileBlock(family));
         BLOCKS.register(modBus);
+        ENTITIES.register(modBus);
+        modBus.addListener(Net::register);
+        modBus.addListener((EntityAttributeCreationEvent e) -> e.put(ACTOR.get(), Mob.createMobAttributes().build()));
+        NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedOutEvent e) -> { if (e.getEntity() instanceof ServerPlayer p) Adventure.forget(p); });
+        NeoForge.EVENT_BUS.addListener((ServerStoppedEvent e) -> Adventure.clear());
+        NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post e) -> Adventure.serverTick());
         NeoForge.EVENT_BUS.addListener(HoennCraft::commands);
         NeoForge.EVENT_BUS.addListener(HoennCraft::tick);
         NeoForge.EVENT_BUS.addListener(HoennCraft::login);
@@ -117,7 +136,7 @@ public final class HoennCraft {
         return 1;
     }
 
-    private static void send(ServerPlayer player, ServerLevel level, World.Spot spot) {
+    public static void send(ServerPlayer player, ServerLevel level, World.Spot spot) {
         player.fallDistance = 0;
         // Build the place first, so there is a floor to arrive on.
         level.getChunk((int) Math.floor(spot.x()) >> 4, (int) Math.floor(spot.z()) >> 4);
@@ -143,15 +162,18 @@ public final class HoennCraft {
             if (here) speed.addTransientModifier(new AttributeModifier(PACE, 0.4, AttributeModifier.Operation.ADD_MULTIPLIED_BASE));
             else speed.removeModifier(PACE);
         }
-        if (!here) return;
         World world = GameFile.world();
         if (world == null || player.isSpectator()) return;
+        if (!here) { Adventure.of(player).outside(); return; }
+        Adventure adventure = Adventure.of(player);
+        adventure.tick();
         CompoundTag data = player.getPersistentData();
         ServerLevel level = player.serverLevel();
         if (player.getY() < World.FLOOR - 8) {
             send(player, level, world.start());
             return;
         }
+        if (adventure.held()) { data.putBoolean(WAITING, true); return; } // scripts lead the way
         int x = player.getBlockX(), z = player.getBlockZ();
         // Pushing against a door: the game's doors open when you walk north into them.
         boolean north = Math.abs(Mth.wrapDegrees(player.getYRot() - 180)) < 60;
@@ -163,10 +185,12 @@ public final class HoennCraft {
         if (data.getBoolean(WAITING)) return;
 
         World.Spot to = world.destination(x, z);
+        if (to == null) to = adventure.door();
         if (to == null) {
             to = data.contains(LAST_WARP) ? world.comeBack(data.getIntArray(LAST_WARP)[0], data.getIntArray(LAST_WARP)[1]) : world.start();
         }
         data.putIntArray(LAST_WARP, new int[] {x, z});
+        adventure.arrived();
         send(player, level, to);
     }
 
@@ -175,6 +199,7 @@ public final class HoennCraft {
         if (event.getLevel().dimension() != HOENN) return;
         if (event.getLevel().isClientSide() || event.getHand() != InteractionHand.MAIN_HAND) return;
         World world = GameFile.world();
+        if (world != null && event.getEntity() instanceof ServerPlayer p && Adventure.of(p).use(event.getPos())) return;
         String text = world == null ? null : world.text(event.getPos().getX(), event.getPos().getZ());
         if (text != null) event.getEntity().sendSystemMessage(Component.literal(text));
     }

@@ -1,0 +1,57 @@
+package hoenncraft.test;
+
+import hoenncraft.HoennCraft;
+import hoenncraft.story.Adventure;
+import java.util.function.Consumer;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
+import net.minecraft.server.level.ServerPlayer;
+
+/** Plays through the little story on the invented cartridge: talking, a gift, a battle, a shop. */
+final class StoryRun {
+    /** @param keys whether to press through text and questions meanwhile */
+    private record Part(String name, int ticks, boolean keys, Consumer<Adventure> what, String command) { }
+    private static final Part[] PARTS = {
+        new Part("begin", 60, true, a -> a.startNow(false), null),
+        new Part("people", 60, false, null, "tp @s 21 66 27 150 12"),
+        new Part("person", 40, false, null, "tp @s 15 65 20 180 0"),
+        new Part("talk", 50, false, a -> a.meet(1), null),
+        new Part("talked", 60, true, null, null),
+        new Part("question", 90, false, a -> a.meet(2), null),
+        new Part("answered", 100, true, null, null),
+        new Part("gift", 100, true, a -> a.meet(5), null),
+        new Part("ball", 80, true, a -> a.meet(4), null),
+        new Part("grass", 260, false, null, "tp @s 9 66 26 200 20"),
+        new Part("battle", 260, true, a -> a.meet(3), "tp @s 31 65 23 0 5"),
+        new Part("fled", 100, true, null, "stopbattle @s"),
+        new Part("route", 120, false, null, "tp @s 43 65 17 -90 5"),
+        new Part("room", 120, true, null, "tp @s 11 65 14.29 180 0"),
+        new Part("shop", 60, false, a -> a.meet(2), null),
+    };
+    private static int part = -1, ticks;
+
+    private static ServerPlayer player(Minecraft mc) { return mc.getSingleplayerServer().getPlayerList().getPlayers().get(0); }
+
+    /** @return false when it is over */
+    static boolean play(Minecraft mc) {
+        if (part >= PARTS.length) return false;
+        if (part < 0 || ticks++ >= PARTS[part].ticks) {
+            if (part >= 0) {
+                String name = PARTS[part].name;
+                mc.getSingleplayerServer().execute(() -> HoennCraft.LOG.info("STORY {}: {}", name, Adventure.of(player(mc)).state()));
+                HoennCraft.LOG.info("STORY {} screen {} at {}", name, mc.screen == null ? "none" : mc.screen.getClass().getSimpleName(), mc.player.position());
+                Screenshot.grab(mc.gameDirectory, "story_" + name + ".png", mc.getMainRenderTarget(), message -> { });
+            }
+            ticks = 0;
+            if (++part >= PARTS.length) return true;
+            Part p = PARTS[part];
+            mc.player.getAbilities().flying = false;
+            mc.player.onUpdateAbilities();
+            if (p.command != null) mc.player.connection.sendCommand(p.command);
+            if (p.what != null) mc.getSingleplayerServer().execute(() -> p.what.accept(Adventure.of(player(mc))));
+            return true;
+        }
+        if (PARTS[part].keys && ticks % 6 == 0 && mc.screen != null) mc.screen.keyPressed(257, 0, 0);
+        return true;
+    }
+}

@@ -2,6 +2,7 @@ package hoenncraft.client;
 
 import hoenncraft.GameFile;
 import hoenncraft.HoennCraft;
+import hoenncraft.story.Net;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
@@ -18,6 +19,7 @@ import net.neoforged.neoforge.common.NeoForge;
 public final class HoennCraftClient {
     public HoennCraftClient(IEventBus modBus) {
         modBus.addListener(TilePack::register);
+        StoryClient.register(modBus);
         NeoForge.EVENT_BUS.addListener(HoennCraftClient::addButton);
     }
 
@@ -27,6 +29,7 @@ public final class HoennCraftClient {
         boolean there = mc.level.dimension() == HoennCraft.HOENN;
         event.addListener(Button.builder(Component.literal(there ? "Leave Hoenn" : "Load Pok\u00e9mon"), b -> press(mc, there))
             .bounds(8, 8, 110, 20).build());
+        if (there) event.addListener(Button.builder(Component.literal("My adventure"), b -> { mc.setScreen(null); Net.reply("menu", 0, ""); }).bounds(8, 32, 110, 20).build());
     }
 
     private static void press(Minecraft mc, boolean leaving) {

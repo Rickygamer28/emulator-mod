@@ -45,6 +45,7 @@ public final class ScreenshotRun {
         if (ticks < 200) return;
         int phase = (ticks - 200) % 120;
         if (phase == 0) {
+            if (shot >= SHOTS.length && !Boolean.getBoolean("hoenncraft.quick") && StoryRun.play(mc)) { ticks--; return; }
             if (shot >= SHOTS.length || Boolean.getBoolean("hoenncraft.quick") && shot >= 2) { mc.stop(); return; }
             mc.player.getAbilities().flying = !SHOTS[shot][0].equals("door");
             mc.player.onUpdateAbilities();

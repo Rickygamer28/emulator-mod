@@ -29,12 +29,16 @@ public final class World {
     /** What the overview pictures show. */
     record TileInfo(int[] picture, GameMap.Kind kind) { }
     final Finder finder;
+    public final Book book;
+    /** Tiles that some script puts down, by map: they need their pictures too. */
+    private final Map<Integer, Set<Integer>> laterTiles;
     final Map<String, House> houses = new java.util.LinkedHashMap<>();
     final Map<String, TileInfo> blockedTiles = new java.util.TreeMap<>();
 
     public World(Rom rom) throws IOException { this(rom, new Rules(List.of())); }
 
     public World(Rom rom, Rules rules) throws IOException {
+        book = new Book(rom);
         Tiles tiles = new Tiles(rom);
         int[][] headers = rom.findMaps();
         for (int g = 0; g < headers.length; g++) for (int m = 0; m < headers[g].length; m++) {
@@ -80,6 +84,7 @@ public final class World {
             else if (!m.inside() && (m.kind[i] == GameMap.Kind.TREE || m.kind[i] == GameMap.Kind.ROCK || m.kind[i] == GameMap.Kind.SOLID && m.thing[i] == null && Pixels.solid(m.cutout(m.id[i])) >= 20))
                 blockedTiles.putIfAbsent(m.tileName(m.id[i]), new TileInfo(m.picture(m.id[i]), m.kind[i]));
         }
+        laterTiles = book.complete ? Crawler.tiles(this) : Map.of();
         numberPictures();
     }
 
@@ -99,6 +104,7 @@ public final class World {
             if (m.outdoors) for (int i = 0; i < 16; i++)
                 build(new String[HEIGHT], m, m.worldX, m.worldZ, i >> 2 & 1, i >> 3, m.borderKind[i & 3], m.borderId[i & 3], 0, 1);
         }
+        for (GameMap m : order) for (int t : laterTiles.getOrDefault(m.key(), Set.of())) for (int q = 0; q < 4; q++) replaced(new String[HEIGHT], m, 0, t >> 1, (t & 1) != 0, q >> 1, q & 1);
         art.close();
     }
 
@@ -447,6 +453,49 @@ public final class World {
     public static List<String> blockNames() {
         return List.of("barrier", "oak_leaves", "bedrock", "dirt", "sandstone", "water", "smooth_stone", "grass_block", "stone");
     }
+
+    // ---- for the story ----
+
+    /** A cell of a map. */
+    public record Cell(GameMap map, int x, int z) { }
+
+    /** Which map and cell a block belongs to, or null between the maps. */
+    public Cell cell(int blockX, int blockZ) {
+        int x = blockX >> 1, z = blockZ >> 1;
+        GameMap m = at(x, z);
+        return m == null ? null : new Cell(m, x - m.worldX, z - m.worldZ);
+    }
+    /** The middle of a cell, which may lie outside its map. */
+    public Spot spot(GameMap m, int x, int z) {
+        int i = m.index(Math.max(0, Math.min(m.width - 1, x)), Math.max(0, Math.min(m.depth - 1, z)));
+        boolean wet = m.isOpenWater(x, z);
+        return new Spot((m.worldX + x) * 2 + 1, GROUND + (wet ? 0 : 1) + m.height[i], (m.worldZ + z) * 2 + 1);
+    }
+    /** Where a script sends someone: through a numbered door, to a cell, or just somewhere on the map. */
+    public Spot entrance(int group, int num, int door, int x, int z) {
+        GameMap m = map(group, num);
+        if (m == null) return null;
+        if (door < m.warps.length && door >= 0 && door != 255) return arrive(m, m.warps[door].x(), m.warps[door].z());
+        return m.index(x, z) >= 0 ? spot(m, x, z) : centre(m);
+    }
+
+    /** What a cell looks like after a script has put another tile there, for one of its four columns. */
+    public String[] replaced(GameMap m, int x, int z, int id, boolean solid, int sx, int sz) {
+        String[] c = new String[HEIGHT];
+        int i = m.index(x, z);
+        if (i >= 0) replaced(c, m, m.height[i], id, solid, sx, sz);
+        return c;
+    }
+    private void replaced(String[] c, GameMap m, int height, int id, boolean solid, int sx, int sz) {
+        int top = GROUND + height;
+        foundation(c, top);
+        c[top] = ground(m, id, sx, sz);
+        if (!solid) return;
+        int[] px = m.picture(id);
+        c[top + 1] = remember(m, 4, id, sx, sz, () -> upright(px, sx, sz, 1, Pixels.quarter(px, sx, sz)));
+        c[top + 2] = remember(m, 5, id, sx, sz, () -> upright(px, sx, sz, 0, Pixels.quarter(px, sx, sz)));
+    }
+    public int groundHeight(GameMap m, int x, int z) { int i = m.index(x, z); return GROUND + (i < 0 ? 0 : m.height[i]); }
 
     // ---- moving around ----
 

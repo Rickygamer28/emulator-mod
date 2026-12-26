@@ -70,7 +70,7 @@ class Thing {
             if (y >= 0) hanging = Math.max(hanging, base[x] - y - 1);
         }
         // Whatever covers much of the wall is a tall thing standing against it; a desk only touches the wall.
-        if (size >= 20 && wallRows - top >= Math.max(12, size * 0.4)) tall = true;
+        if (size >= 20 && wallRows - top >= Math.max(8, size * 0.33)) tall = true;
         int min = Math.max(Math.max(3, hanging + 2), wallRows > top ? wallRows - top : 0), max = Math.max(min, size - 2);
         if (size <= 18) min = Math.max(min, Math.min(6, size / 2));
         if (tall) min = Math.max(min, Math.min(size - 10, 44));
@@ -344,6 +344,11 @@ class Thing {
     private void inflate() {
         int bottom = last(), widest = 0;
         boolean row = wide > 1 && columnsSlim(); // several plants beside each other
+        for (int x = 16; x < w && row; x += 16) {
+            int touch = 0;
+            for (int y = first(); y < bottom; y++) if (drawn(x - 1, y) && drawn(x, y)) touch++;
+            row = touch * 3 < bottom - first(); // or one thing that is two tiles wide
+        }
         double[] half = new double[w * h];
         for (int y = first(); y < bottom; y++) for (int x = 0; x < w; ) {
             if (!drawn(x, y)) { x++; continue; }

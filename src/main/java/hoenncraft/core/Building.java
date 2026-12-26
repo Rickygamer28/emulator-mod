@@ -494,6 +494,18 @@ final class Building extends Thing {
         if (eave > 0) {
             List<int[]> over = new ArrayList<>();
             for (int t = 0; t < tiles.length; t++) if (tiles[t] != null && t / wide * 16 + 12 <= eave) over.add(tiles[t]);
+            // Rock or leaves in the corners are not what the roof is made of; right above the front there are none.
+            java.util.Set<Integer> middle = new java.util.HashSet<>();
+            int lowest = 0;
+            for (int t = 0; t < tiles.length; t++) if (over.contains(tiles[t])) lowest = t / wide;
+            for (int t = 0; t < tiles.length; t++) if (over.contains(tiles[t]) && t / wide == lowest && t % wide >= wide / 4 && t % wide < wide - wide / 4) for (int c : tiles[t]) middle.add(c);
+            List<int[]> own = new ArrayList<>();
+            for (int[] tile : over) {
+                int n = 0, in = 0;
+                for (int c : tile) if (c != 0) { n++; if (middle.contains(c)) in++; }
+                if (in >= n * 0.75) own.add(tile);
+            }
+            if (!own.isEmpty()) over = own;
             for (int t = 0; over.isEmpty() && t < tiles.length; t++) if (tiles[t] != null) over.add(tiles[t]);
             roof = Pixels.repeat(Pixels.material(over));
         } else {

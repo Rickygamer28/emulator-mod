@@ -11,7 +11,7 @@ import java.util.Map;
 
 /**
  * Corrections made by looking at the numbered pictures. Each line is a name and what it should be:
- * flat, wall, stand, thin, round, box 10 (front 10 pixels high), arch, tree, rock, solid.
+ * flat, wall, stand, thin, round, box 10 (front 10 pixels high), arch, canopy 20 (an umbrella this high), tree, rock, solid.
  * For buildings: house 24 flat|sloping (front wall 24 pixels high; up to 6 it counts tiles), front (no roof to be
  * seen), flat, round, dome, steps 10 6 24 104 (a pyramid: depth and height
  * of a step, middle, half its width), low (not a building),
@@ -43,6 +43,12 @@ public final class Rules {
 
     void apply(Thing t) {
         String[] r = rules.get(t.name);
+        // Walls come in many lengths and corners, and are recognised by one tile at their foot, as are boats.
+        for (int x = 0; r == null && t.deep > 1 && x < t.wide; x++) {
+            int[] foot = t.tiles[(t.deep - 1) * t.wide + x];
+            List<String[]> known = foot == null ? null : buildings.get("@" + Thing.name(foot, 16));
+            if (known != null && List.of("box", "stand", "thin").contains(known.get(0)[1])) r = known.get(0);
+        }
         if (r == null) return;
         switch (r[1]) {
             case "flat" -> t.form = Thing.Form.FLAT;
@@ -51,6 +57,7 @@ public final class Rules {
             case "thin" -> t.form = Thing.Form.THIN;
             case "stand" -> t.form = Thing.Form.STAND;
             case "arch" -> { t.form = Thing.Form.BOX; t.arch = true; t.measure(0, true, false); }
+            case "canopy" -> { t.form = Thing.Form.BOX; t.canopy = true; t.front = Math.max(4, Math.min(t.h - 4, number(r, 20))); }
             case "box" -> { t.form = Thing.Form.BOX; t.front = Math.max(1, Math.min(t.h - 1, number(r, t.front))); }
             default -> { }
         }

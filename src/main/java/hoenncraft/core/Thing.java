@@ -24,6 +24,8 @@ class Thing {
     int front;
     /** A gateway: whatever is above the opening hangs between the two sides. */
     boolean arch;
+    /** An umbrella or a lamp: everything hangs above the lowest point. */
+    boolean canopy;
     int uses;
 
     /** @param tiles pictures by z * wide + x, null where the object has no tile */
@@ -141,8 +143,90 @@ class Thing {
         for (int y = top; y < bottom; y++) if (left(y) >= 0) widest = Math.max(widest, right(y) - left(y));
         if (n < 60 || ink * 8 > n || left(top) < 0) return false;
         int peak = right(top + Math.min(1, bottom - top - 1)) - left(top + Math.min(1, bottom - top - 1));
+        // The corner of a cliff has its top on one side.
+        int middle = left(top + Math.min(1, bottom - top - 1)) * 2 + peak;
+        if (w > 32 && Math.abs(middle - left(bottom - 1) - right(bottom - 1)) > w * 0.6) return false;
         return peak <= widest * 0.72 && bottom - top >= 8;
     }
+
+    /** A whole tree of several tiles: green, the same on both sides, and curving in towards the top. */
+    boolean isBigTree() {
+        if (w < 32 || w > 96 || h < 32 || Pixels.green(px) * 5 < Pixels.solid(px) * 2) return false;
+        int top = first(), bottom = last(), a0 = w, b0 = 0, uneven = 0, n = 0;
+        for (int y = top; y < bottom; y++) { if (left(y) < 0) return false; a0 = Math.min(a0, left(y)); b0 = Math.max(b0, right(y)); }
+        for (int y = top; y < bottom; y++) { if (Math.abs(left(y) + right(y) - a0 - b0) > 5) uneven++; n += right(y) - left(y); }
+        int size = bottom - top, wide = b0 - a0;
+        return size >= 28 && size * 10 >= wide * 7 && uneven <= size / 6 && right(top + 1) - left(top + 1) <= wide * 0.6 && n <= size * wide * 0.92;
+    }
+
+    /**
+     * An inner wall of a building: at least two tiles wide and two tall. Above it runs a thin line, and then the flat
+     * top of the wall as a narrow band in one light colour.
+     * @return how high it stands, or 0
+     */
+    int innerWall() {
+        if (wide < 2 || deep != 2 || last() < 28) return 0;
+        for (int[] tile : tiles) if (tile == null) return 0;
+        int y = 0, cap = 0;
+        // Nothing, the black around the room, and the line.
+        while (y < 9 && !band(y)) {
+            if (most(y) < w * 0.65 || light(colour) > 110) return 0;
+            y++;
+        }
+        while (band(y)) { y++; cap++; }
+        if (cap < 2 || cap > 5 || y > 9) return 0;
+        int dark = 0;
+        for (int k = last() - 4; k < last(); k++) { int n = 0; for (int x = 0; x < w; x++) if (light(px[k * w + x]) < 140) n++; dark = Math.max(dark, n); }
+        return dark >= w * 0.6 ? last() - y : 0;
+    }
+    private int colour;
+    private int most(int y) {
+        Map<Integer, Integer> count = new java.util.HashMap<>();
+        int most = 0;
+        for (int x = 0; x < w; x++) { int c = px[y * w + x], n = count.merge(c, 1, Integer::sum); if (n > most) { most = n; colour = c; } }
+        return most;
+    }
+    private boolean band(int y) { return most(y) >= w * 0.8 && light(colour) > 180; }
+
+    /**
+     * Stools in a line away from you hide each other's feet, and would become one long slab.
+     * @return the rows where the curved outline of a new stool begins
+     */
+    List<Integer> stools() {
+        List<Integer> rows = new ArrayList<>();
+        if (wide != 1 || last() - first() < 24) return rows;
+        for (int y = first(); y + 10 < last(); y++)
+            if (ink(5, 11, y) && ink(3, 5, y + 1) && ink(11, 13, y + 1) && ink(2, 3, y + 2) && ink(13, 14, y + 2) && ink(1, 2, y + 3) && ink(14, 15, y + 3)
+                && !ink(5, 11, y + 1) && !ink(1, 3, y) && !ink(13, 15, y) && !ink(1, 3, y + 4) && !ink(13, 15, y + 4)) rows.add(y);
+        if (rows.size() == 1 && rows.get(0) <= first() + 3) rows.clear();
+        return rows;
+    }
+    private boolean ink(int from, int to, int y) {
+        for (int x = from; x < to; x++) if (!drawn(x, y) || !Pixels.isInk(px[y * w + x])) return false;
+        return true;
+    }
+    /** Every stool by itself. The part that the next one hides looks like the foot of the last. */
+    private void line(List<Integer> rows) {
+        int bottom = last(), end = rows.get(rows.size() - 1), high = Math.min(21, bottom - end);
+        for (int k = -1; k < rows.size(); k++) {
+            int top = k < 0 ? first() : rows.get(k), next = k + 1 < rows.size() ? rows.get(k + 1) : bottom;
+            if (k < 0 && next - top < 4) continue;
+            int[][] one = new int[deep][];
+            for (int y = top; y < Math.min(bottom, k < 0 ? next + 4 : k + 1 == rows.size() ? bottom : top + high); y++) for (int x = 0; x < 16; x++) {
+                int r = y - top, from = k >= 0 && y >= next ? end + r : y;
+                int c = r < 4 && k >= 0 && !inside(x, r) ? 0 : k < 0 && y >= next && inside(x, y - next) ? px[(next - 1) * w + x] : px[from * w + x];
+                if (one[y >> 4] == null) one[y >> 4] = new int[256];
+                one[y >> 4][(y & 15) * 16 + x] = c;
+            }
+            Thing stool = new Thing(1, deep, one);
+            stool.front = Math.max(4, Math.min(k < 0 ? 9 : stool.last() - stool.first() - 12, 24));
+            stool.out = out;
+            stool.used = used;
+            stool.solid();
+        }
+    }
+    /** Whether a pixel in the first four rows of a stool belongs to it, and not to the one behind. */
+    private static boolean inside(int x, int row) { int cut = row == 0 ? 5 : 4 - row; return x >= cut && x < 16 - cut; }
 
     /** Plants, statues and lamps: narrow, taller than wide and without straight sides. */
     boolean isSlim() { return wide == 1 ? slim() : true; }
@@ -180,7 +264,7 @@ class Thing {
             if (a * w + b == before) straight++;
             before = a * w + b;
         }
-        return widest <= 18 && size >= 19 && size > widest && straight < rows * 0.7;
+        return widest <= 18 && size >= 19 && size <= 52 && size > widest && straight < rows * 0.7;
     }
 
     /**
@@ -199,6 +283,7 @@ class Thing {
             for (int x = 1; x < w; x++) lift(low, base, x - 1, x);
             for (int x = w - 2; x >= 0; x--) lift(low, base, x + 1, x);
         }
+        if (canopy) for (int x = 0; x < w; x++) if (low[x] >= 0) base[x] = h;
         if (arch) {
             int[] left = new int[w], right = new int[w];
             for (int x = 0; x < w; x++) left[x] = Math.max(low[x], x > 0 ? left[x - 1] : 0);
@@ -235,7 +320,9 @@ class Thing {
 
     Map<Spot, Piece> pieces() {
         begin();
-        if (form == Form.THIN) stand();
+        List<Integer> stools = form == Form.BOX || form == Form.STAND || form == Form.ROUND ? stools() : List.of();
+        if (!stools.isEmpty()) line(stools);
+        else if (form == Form.THIN) stand();
         else if (form == Form.STAND || form == Form.ROUND) inflate();
         else if (form == Form.BOX) solid();
         return finish();
@@ -290,7 +377,11 @@ class Thing {
                 int start = bottom, empty = 0;
                 for (int y = bottom - 1; y >= 0; y--) {
                     if (drawn(x, y)) { start = y; empty = 0; }
-                    else if (++empty >= (outside[y * w + x] ? 8 : 16) && bottom - start > f + 2) break;
+                    else {
+                        empty++;
+                        // Two fences above each other have nothing between them, however thin they are.
+                        if (empty >= (outside[y * w + x] ? 8 : 16) && bottom - start > f + 2 || outside[y * w + x] && empty >= f + 10) break;
+                    }
                 }
                 int under = lowest && rim[x] < end ? Math.min(f - 1, end - bottom) : 0, z0 = Math.min(start + f, end - 3);
                 for (int z = Math.max(0, z0); z < end; z++) { full[z * w + x] = true; foot[z * w + x] = end; gap[z * w + x] = under; }
@@ -347,7 +438,9 @@ class Thing {
         for (int x = 16; x < w && row; x += 16) {
             int touch = 0;
             for (int y = first(); y < bottom; y++) if (drawn(x - 1, y) && drawn(x, y)) touch++;
-            row = touch * 3 < bottom - first(); // or one thing that is two tiles wide
+            int alike = 0, n = 0;
+            for (int y = first(); y < bottom; y++) for (int k = x - 16; k < x; k++) { if (px[y * w + k] != 0) n++; if (px[y * w + k] != 0 && px[y * w + k] == px[y * w + k + 16]) alike++; }
+            row = touch * 3 < bottom - first() || alike > n * 0.9; // or one thing that is two tiles wide
         }
         double[] half = new double[w * h];
         for (int y = first(); y < bottom; y++) for (int x = 0; x < w; ) {

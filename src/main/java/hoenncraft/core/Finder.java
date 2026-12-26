@@ -79,7 +79,12 @@ final class Finder {
         int n = pairs.getOrDefault(pair(ka, kb, down), 0), na = seen.getOrDefault((long) ka << 2 | (down ? 2 : 0), 1), nb = seen.getOrDefault((long) kb << 2 | (down ? 3 : 1), 1);
         double pa = (double) n / Math.max(1, na), pb = (double) n / Math.max(1, nb);
         if (n >= 3 && pa >= 0.9 && pb >= 0.9) return true;
+        // One narrow thing with its own outline on both sides that simply carries on.
+        if (!building && down && line >= 2 && same >= 8 && ink(a[240]) && ink(a[255]) && ink(b[0]) && ink(b[15])) return true;
         if (ka != kb && na >= 4 && nb >= 4 && pa < 0.35 && pb < 0.35) return false;
+        // A bed or a desk in front of an inner wall: the wall ends in a dark line and carries on to the side.
+        if (!building && down && m.inside() && edge(a, 240) >= 14 && ax + 1 < m.width && ax > 0
+            && (m.tileKey(ax + 1, az) == ka || m.tileKey(ax - 1, az) == ka)) return false;
         if (building && down && line >= 9 && Math.min(pa, pb) >= 0.3) return true;
         // The dark line under a roof can also lie exactly between two tiles, and then only one side shows it.
         if (building && down && both >= 12 && Math.min(pa, pb) >= 0.3 && (edge(a, 240) >= 10 || edge(b, 0) >= 10)) return true;
@@ -87,6 +92,7 @@ final class Finder {
         return same >= Math.max(3, both * 0.4);
     }
 
+    private static boolean ink(int c) { return c != 0 && Pixels.isInk(c); }
     private static int edge(int[] px, int from) {
         int n = 0;
         for (int i = from; i < from + 16; i++) {
@@ -167,8 +173,10 @@ final class Finder {
             try {
                 t.measure(wall * 16, tall || t.isUpright(), low);
                 if (sign && cells.size() <= 2) t.form = Thing.Form.THIN;
-                else if (t.isBoulder(m.inside()) || !tall && wall == 0 && t.isSlim() && t.columnsSlim()) t.form = Thing.Form.STAND;
+                else if (t.isBigTree() || t.isBoulder(m.inside()) || !tall && wall == 0 && t.isSlim() && t.columnsSlim()) t.form = Thing.Form.STAND;
                 else if (!tall && !low && wall == 0 && t.isRound()) t.form = Thing.Form.ROUND;
+                int standing = m.inside() || m.underground() ? t.innerWall() : 0;
+                if (standing > 0) { t.form = Thing.Form.BOX; t.front = standing; }
                 rules.apply(t);
                 model = t.pieces();
             } catch (RuntimeException e) {

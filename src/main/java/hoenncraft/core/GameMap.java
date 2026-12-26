@@ -134,7 +134,7 @@ public final class GameMap {
         if (!underground() && ink < 14 && (green * 20 >= n * 9 || was == Kind.TREE && green * 10 >= n * 3)) return Kind.TREE;
         return ink >= 8 ? Kind.SOLID : Kind.ROCK;
     }
-    private boolean underground() { return type == 4 || type == 5; }
+    boolean underground() { return type == 4 || type == 5; }
 
     private final Map<Integer, Boolean> wetTiles = new ConcurrentHashMap<>();
     /** A tile of open water with something in it, such as a rock. */

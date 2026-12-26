@@ -15,11 +15,6 @@ L54CO arch
 SHU40 arch
 MP26O arch
 # Statues, plants, bicycles and other things that are thin
-3VZE3 stand
-CSO6G stand
-E51AH stand
-13FKN stand
-3RB1Q stand
 AP9OC stand
 CAOL1 stand
 VNPAN stand
@@ -173,3 +168,74 @@ FHOTD round
 5SHCU round
 RVRBT round
 923PB round
+# Plants that come with a piece of the wall behind them, signs and banners
+3VZE3 thin
+3RB1Q thin
+E51AH thin
+CSO6G thin
+13FKN thin
+IKNTC thin
+96QKT thin
+J8NVG thin
+L4LOF thin
+ZD8MR thin
+ZQ89T thin
+268B8 thin
+9R6CJ thin
+M9T7U thin
+L8NDS thin
+ZILUS thin
+# Lamp posts, umbrellas, vases and curtains
+GGF7W stand
+74OYY stand
+81FZN stand
+2JB2L stand
+ZWNGM round
+JX4KX canopy 18
+I06M5 canopy 18
+PG1R3 arch
+BGMD6 arch
+8CRCC box 10
+7HGW7 box 10
+434CP box 10
+4EXH0 box 20
+BJ4C6 box 10
+AUJ51 box 26
+MLSCA canopy 18
+U5TO6 canopy 18
+RLQDE arch
+GS95V arch
+V81WH arch
+IUATN box 12
+TZKDZ box 12
+# Inner walls, recognised by the tile at their foot
+@50T2W box 23
+@NVWV9 box 23
+@WE7BD box 23
+@M8JHO box 23
+@QGP0K box 23
+@2D4FG box 23
+@3FGAX box 23
+@078KA box 25
+@9QQPX box 25
+@RLHLO box 25
+@AFBES box 25
+@SC3LB box 25
+@7DUU9 box 25
+@BF4AE box 25
+@JH1IQ box 25
+@3FN2B box 25
+@WD4H7 box 25
+@Q1CKE box 25
+@KRIJ6 box 28
+@9MBGM box 28
+@QIHQ5 box 27
+@9N84E box 27
+# Small sailing boats
+@C3GSW low
+@00YZF low
+@5M2EC low
+@UCAF5 low
+@JAVIO stand
+@QSE3K stand
+7Z3DQ stand

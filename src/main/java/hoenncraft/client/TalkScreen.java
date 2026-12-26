@@ -48,14 +48,14 @@ final class TalkScreen extends Screen {
         if (asking()) { choose(selected); return; }
         if (told || page >= pages.size()) return;
         if (letters < pages.get(page).length()) { letters = 9999; return; }
-        minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.4F, 0.2F));
+        minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK.value(), 1.4F, 0.2F));
         if (page + 1 < pages.size()) { page++; letters = 0; return; }
         told = true;
         Net.reply("read", 0, "");
     }
     private void choose(int n) {
         answers = List.of();
-        minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.2F, 0.3F));
+        minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK.value(), 1.2F, 0.3F));
         Net.reply("answer", n, "");
         if (pages.isEmpty() || told) onClose();
     }

@@ -18,6 +18,8 @@ import net.neoforged.neoforge.common.NeoForge;
 /** The player's side of the story: text boxes, fades, and being led by a script. */
 final class StoryClient {
     private static boolean frozen, dark;
+    /** The text box that still waits for the player. Something else may close it for a moment, such as a loading screen. */
+    static TalkScreen open;
     private static float shade;
     private static int left, total;
     private static double fromX, fromY, fromZ, toX, toY, toZ, hop;
@@ -28,7 +30,7 @@ final class StoryClient {
         NeoForge.EVENT_BUS.addListener(StoryClient::tick);
         NeoForge.EVENT_BUS.addListener(StoryClient::input);
         NeoForge.EVENT_BUS.addListener(StoryClient::overlay);
-        NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut e) -> { frozen = dark = false; shade = 0; left = 0; });
+        NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut e) -> { frozen = dark = false; shade = 0; left = 0; open = null; });
     }
 
     private static void show(String what, CompoundTag data) {
@@ -37,18 +39,18 @@ final class StoryClient {
         if (me == null) return;
         switch (what) {
             case "say" -> {
-                if (mc.screen instanceof TalkScreen t) t.say(data.getString("text"));
-                else mc.setScreen(new TalkScreen(data.getString("text")));
+                if (open == null) open = new TalkScreen(data.getString("text")); else open.say(data.getString("text"));
+                mc.setScreen(open);
             }
             case "ask" -> {
-                TalkScreen t = mc.screen instanceof TalkScreen open ? open : new TalkScreen("");
-                t.ask(data.getString("text"), data.getList("answers", 8).stream().map(a -> a.getAsString()).toList(), data.getBoolean("cancel"));
-                if (mc.screen != t) mc.setScreen(t);
+                if (open == null) open = new TalkScreen("");
+                open.ask(data.getString("text"), data.getList("answers", 8).stream().map(a -> a.getAsString()).toList(), data.getBoolean("cancel"));
+                mc.setScreen(open);
             }
             case "name" -> mc.setScreen(new NameScreen(data.getString("text")));
             case "shop" -> { if (mc.screen instanceof ShopScreen s) s.update(data); else mc.setScreen(new ShopScreen(data)); }
             case "menu" -> mc.setScreen(new BagScreen(data));
-            case "close" -> { if (mc.screen instanceof TalkScreen) mc.setScreen(null); }
+            case "close" -> { open = null; if (mc.screen instanceof TalkScreen) mc.setScreen(null); }
             case "freeze" -> frozen = data.getBoolean("on");
             case "fade" -> dark = data.getBoolean("on");
             case "walk" -> {
@@ -65,7 +67,9 @@ final class StoryClient {
 
     private static void tick(ClientTickEvent.Pre event) {
         shade = Mth.clamp(shade + (dark ? 0.2F : -0.12F), 0, 1);
-        LocalPlayer me = Minecraft.getInstance().player;
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer me = mc.player;
+        if (me != null && open != null && mc.screen == null && mc.getOverlay() == null) mc.setScreen(open);
         if (me == null || left <= 0) return;
         left--;
         double t = 1 - (double) left / total;

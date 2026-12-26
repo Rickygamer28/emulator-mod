@@ -57,7 +57,7 @@ final class TalkScreen extends Screen {
         answers = List.of();
         minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK.value(), 1.2F, 0.3F));
         Net.reply("answer", n, "");
-        if (pages.isEmpty() || told) onClose();
+        if (pages.isEmpty() || told) { StoryClient.open = null; onClose(); }
     }
 
     private int boxWidth() { return Math.min(width - 20, 300); }

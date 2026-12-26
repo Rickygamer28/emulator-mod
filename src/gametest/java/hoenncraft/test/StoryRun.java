@@ -13,7 +13,7 @@ final class StoryRun {
     private record Part(String name, int ticks, boolean keys, Consumer<Adventure> what, String command) { }
     private static final Part[] PARTS = {
         new Part("begin", 60, true, a -> a.startNow(false), null),
-        new Part("people", 60, false, null, "tp @s 21 66 27 150 12"),
+        new Part("people", 60, false, null, "tp @s 24 66 24 100 15"),
         new Part("person", 40, false, null, "tp @s 15 65 20 180 0"),
         new Part("talk", 50, false, a -> a.meet(1), null),
         new Part("talked", 60, true, null, null),
@@ -47,7 +47,6 @@ final class StoryRun {
             Part p = PARTS[part];
             mc.player.getAbilities().flying = false;
             mc.player.onUpdateAbilities();
-            if (mc.screen != null && !p.name.equals("won")) mc.setScreen(null);
             if (p.command != null) mc.player.connection.sendCommand(p.command);
             if (p.what != null) mc.getSingleplayerServer().execute(() -> p.what.accept(Adventure.of(player(mc))));
             return true;

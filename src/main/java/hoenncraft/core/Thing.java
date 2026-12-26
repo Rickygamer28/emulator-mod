@@ -69,8 +69,8 @@ class Thing {
             while (y >= 0 && !drawn(x, y)) y--;
             if (y >= 0) hanging = Math.max(hanging, base[x] - y - 1);
         }
-        // Whatever reaches up over the wall is a tall thing standing against it.
-        if (wallRows > top + 3 && size >= 20 && wallRows >= bottom) tall = true;
+        // Whatever covers much of the wall is a tall thing standing against it; a desk only touches the wall.
+        if (size >= 20 && wallRows - top >= Math.max(12, size * 0.4)) tall = true;
         int min = Math.max(Math.max(3, hanging + 2), wallRows > top ? wallRows - top : 0), max = Math.max(min, size - 2);
         if (size <= 18) min = Math.max(min, Math.min(6, size / 2));
         if (tall) min = Math.max(min, Math.min(size - 10, 44));

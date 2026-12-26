@@ -437,10 +437,7 @@ public final class GameMap {
             }
             stack(finder, cells);
             dropEdges(cells, start);
-            int inked = 0;
-            for (int i : cells) if (Pixels.ink(cutout(id[i])) > 0) inked++;
-            // A door in bare rock is a cave, not a house.
-            if (!underground() && (cells.size() < 3 || inked * 3 < cells.size())) continue;
+            if (cells.size() < 3) continue; // a door in bare rock is a cave, not a house
             build(finder, cells, w.x, w.z, height[start]);
         }
         if (underground()) return;

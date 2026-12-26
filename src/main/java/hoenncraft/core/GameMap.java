@@ -352,6 +352,8 @@ public final class GameMap {
             for (int i : cells) if (i != start) (i / width > w.z - built.wallRows ? front : top).add(cutout(id[i]));
             built.wall = Pixels.material(front);
             built.roof = top.isEmpty() ? built.wall : Pixels.material(top);
+            built.roofTile = Pixels.repeat(built.roof);
+            for (int x = minX; x <= maxX; x++) built.overhang |= minZ > 0 && Pixels.solid(overheadAt(x, minZ - 1)) >= 24;
             for (int i : cells) {
                 house[i] = built;
                 height[i] = height[start];

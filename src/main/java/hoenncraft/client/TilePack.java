@@ -61,12 +61,15 @@ final class TilePack implements PackResources {
         out.put("models/block/flat.json", utf8("{\"render_type\":\"minecraft:cutout\",\"textures\":{\"particle\":\"#all\"},\"elements\":["
             + "{\"from\":[0,0.1,0],\"to\":[16,0.1,16],\"shade\":false,\"faces\":{"
             + "\"up\":{\"uv\":[0,0,16,16],\"texture\":\"#all\"},\"down\":{\"uv\":[0,16,16,0],\"texture\":\"#all\"}}}]}"));
-        // Tall grass: rows of low tufts, using the lower half of the picture.
+        // Tall grass
         StringBuilder tuft = new StringBuilder("{\"ambientocclusion\":false,\"render_type\":\"minecraft:cutout\",\"textures\":{\"particle\":\"#all\"},\"elements\":[");
-        for (int at : new int[] {8, 24}) {
-            String uv = "{\"uv\":[0,8,16,16],\"texture\":\"#all\"}";
-            tuft.append("{\"from\":[0,0,").append(at).append("],\"to\":[32,16,").append(at).append("],\"shade\":false,\"faces\":{\"north\":").append(uv).append(",\"south\":").append(uv).append("}},");
-            tuft.append("{\"from\":[").append(at).append(",0,0],\"to\":[").append(at).append(",16,32],\"shade\":false,\"faces\":{\"west\":").append(uv).append(",\"east\":").append(uv).append("}}").append(at == 4 ? "," : "]}");
+        // The picture shows two rows of tufts, one behind the other, so each row stands where it is drawn.
+        for (int row = 0; row < 2; row++) {
+            int at = row * 16 + 15;
+            String uv = "{\"uv\":[0," + row * 8 + ",16," + (row * 8 + 8) + "],\"texture\":\"#all\"}";
+            for (int back = 0; back < 2; back++)
+                tuft.append("{\"from\":[0,0,").append(at - back * 8).append("],\"to\":[32,16,").append(at - back * 8).append("],\"shade\":false,\"faces\":{\"north\":").append(uv).append(",\"south\":").append(uv).append("}},");
+            tuft.append("{\"from\":[").append(at).append(",0,0],\"to\":[").append(at).append(",16,32],\"shade\":false,\"faces\":{\"west\":").append(uv).append(",\"east\":").append(uv).append("}}").append(row == 0 ? "," : "]}");
         }
         out.put("models/block/tuft.json", utf8(tuft.toString()));
         for (Shape shape : Shape.values()) if (shape != Shape.CUBE) out.put("models/block/" + shape.id() + ".json", utf8(shape.model()));

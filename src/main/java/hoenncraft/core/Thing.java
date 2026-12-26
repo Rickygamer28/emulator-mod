@@ -226,7 +226,7 @@ final class Thing {
             grow:
             for (; y1 < bottom && y1 % 16 != 0; y1++) for (int i = x; i < x1; i++) if (!drawn(i, y1) || done[y1 * w + i]) break grow;
             for (int b = y; b < y1; b++) for (int a = x; a < x1; a++) done[b * w + a] = true;
-            int z1 = Math.max(3, bottom - 2), z0 = z1 - 3;
+            int z1 = Math.max(3, bottom), z0 = z1 - 3;
             if (z0 >> 4 != z1 - 1 >> 4) { z0 = z0 / 16 * 16 + 13; z1 = z0 + 3; }
             int lo = bottom - y1, hi = bottom - y;
             upright("south", x, x1, z1, z1, lo, hi, bottom, x, x1);

@@ -26,6 +26,12 @@ final class Pixels {
         for (int i = 0; i < 256; i++) out[i] = px[(low * 8 + (i >> 5)) * 16 + right * 8 + (i >> 1 & 7)];
         return out;
     }
+    /** The opposite: fills a whole tile with copies of a quarter. */
+    static int[] repeat(int[] quarter) {
+        int[] out = new int[256];
+        for (int i = 0; i < 256; i++) out[i] = quarter[(i >> 4 & 7) * 32 + (i & 7) * 2];
+        return out;
+    }
     static int[] flat(int argb) {
         int[] out = new int[256];
         Arrays.fill(out, argb | 0xFF000000);

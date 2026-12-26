@@ -20,10 +20,10 @@ public final class Art {
     public enum Family {
         /** Solid cube. */ GROUND(96),
         /** Flat picture lying on top of water. */ FLAT(8),
-        /** Part of an object that blocks the way. */ OBJECT(28),
+        /** Part of an object that blocks the way. */ OBJECT(72),
         /** Part of an object that hangs over open floor. */ OVER(12),
         /** Upright pixel model you can walk through. */ GRASS(2),
-        /** Trees and roofs. */ MODEL(56);
+        /** Narrow trees. */ MODEL(4);
 
         public final int blocks;
         Family(int blocks) { this.blocks = blocks; }

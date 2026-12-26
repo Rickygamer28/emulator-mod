@@ -334,25 +334,26 @@ public final class World {
         // Corners at different heights, next to a cliff, cannot share one tree.
         boolean whole = beside.tree() && behind.tree() && across.tree()
             && beside.height() == here.height() && behind.height() == here.height() && across.height() == here.height();
-        Shape low = whole ? Shape.tree(false, rightSide, front) : Shape.TREE_SINGLE_LOW;
-        Shape high = whole ? Shape.tree(true, rightSide, front) : Shape.TREE_SINGLE_HIGH;
-        c[top + 1] = treePart(low, rightSide, front, place(leftX, trunk), place(rightX, trunk), place(x, crown));
-        c[top + 3] = treePart(high, rightSide, front, place(leftX, crown), place(rightX, crown), place(x, crown));
+        c[top + 1] = treePart(false, whole, rightSide, front, place(leftX, trunk), place(rightX, trunk), place(leftX, crown), place(rightX, crown));
+        c[top + 3] = treePart(true, whole, rightSide, front, place(leftX, trunk), place(rightX, trunk), place(leftX, crown), place(rightX, crown));
     }
 
-    private record TreePart(Shape shape, boolean right, boolean front, GameMap a, int aId, GameMap b, int bId, GameMap top, int topId) { }
+    private record TreePart(boolean high, boolean whole, boolean right, boolean front, GameMap a, int aId, GameMap b, int bId, GameMap c, int cId, GameMap d, int dId) { }
     private final Map<TreePart, String> treeParts = new java.util.concurrent.ConcurrentHashMap<>();
 
-    private String treePart(Shape shape, boolean right, boolean front, Place left, Place rightHalf, Place crown) {
-        return treeParts.computeIfAbsent(new TreePart(shape, right, front, left.map(), left.id(), rightHalf.map(), rightHalf.id(), crown.map(), crown.id()), k -> {
-            boolean trunk = shape.name().contains("LOW");
-            int[] l = trunk ? Pixels.fill(left.cutout()) : Pixels.leaves(left.cutout());
-            int[] r = trunk ? Pixels.fill(rightHalf.cutout()) : Pixels.leaves(rightHalf.cutout());
-            // Walking around the tree, every side has the left half of the picture on your left.
+    private String treePart(boolean high, boolean whole, boolean right, boolean front, Place lowLeft, Place lowRight, Place topLeft, Place topRight) {
+        TreePart part = new TreePart(high, whole, right, front, lowLeft.map(), lowLeft.id(), lowRight.map(), lowRight.id(), topLeft.map(), topLeft.id(), topRight.map(), topRight.id());
+        return treeParts.computeIfAbsent(part, k -> {
+            int[] l = high ? Pixels.leaves(topLeft.cutout()) : Pixels.fill(lowLeft.cutout());
+            int[] r = high ? Pixels.leaves(topRight.cutout()) : Pixels.fill(lowRight.cutout());
             int[] facing = front == right ? r : l, side = front == right ? l : r;
-            int[] top = Pixels.leaves(crown.cutout());
-            if (front) top = Pixels.upsideDown(top);
-            return solid(new Art.Skin(facing, facing, side, side, top, shape));
+            int[] plan = Pixels.leaves((right ? topRight : topLeft).cutout());
+            if (front) plan = Pixels.upsideDown(plan);
+            if (!whole) return solid(new Art.Skin(facing, facing, side, side, plan, high ? Shape.TREE_SINGLE_HIGH : Shape.TREE_SINGLE_LOW));
+            int[] profile = Carver.profile(topLeft.cutout(), topRight.cutout(), lowLeft.cutout(), lowRight.cutout());
+            Piece piece = Carver.tree(high, right, front, profile, facing, side, plan);
+            String b = piece == null ? "barrier" : art.block(Art.Family.OBJECT, piece);
+            return b == null ? "oak_leaves" : b;
         });
     }
 
@@ -375,13 +376,21 @@ public final class World {
             c[top + 1 + y] = inner ? "smooth_stone" : solid(new Art.Skin(face, h.wall, h.wall, h.wall, h.wall));
         }
         if (roof == 0) return;
-        int[] tiles = h.roof;
-        if (s < roof) tiles = m.cutout(m.id[m.index(x, front - wall - (s >> 1))]);
-        else if (s < roof + 2) tiles = m.overheadAt(x, z - north - 1); // the ridge, which you can walk behind
-        if (tiles != h.roof) tiles = Pixels.over(Pixels.quarter(tiles, sx, 1 - (s & 1)), h.roof);
-        int climb = Math.min(4, Math.min(s, n)), y = top + 1 + wall * 2;
-        for (int k = 0; k < climb / 2; k++) c[y++] = solid(new Art.Skin(h.wall, h.wall, h.wall, h.wall, tiles));
-        if (climb < 4) c[y] = solid(new Art.Skin(tiles, tiles, h.wall, h.wall, tiles, Shape.roof(s == n ? 2 : s < n ? 0 : 1, (climb & 1) == 1)));
+        // The slope goes up until the whole picture of the roof has been used, and comes down behind it.
+        int deep = rows * 2, picture = roof + (h.overhang ? 2 : 0);
+        int ridge = Math.max(2, Math.min(deep * 4 - 4, (picture * 8 + 2) / 3));
+        int lowest = 999;
+        for (int j = 0; j < 4; j++) lowest = Math.min(lowest, Carver.roofHeight(s * 4 + j, deep * 4, ridge));
+        int full = (lowest - 1) / 16, y = top + 1 + wall * 2;
+        for (int k = 0; k < full; k++) c[y++] = solid(new Art.Skin(h.wall, h.wall, h.wall, h.wall, h.wall));
+        Map<Integer, int[]> used = new HashMap<>();
+        Piece piece = Carver.roof(s, deep, ridge, full * 16, sx, side && sx == 0, side && sx == 1, row -> used.computeIfAbsent(row, r -> {
+            int at = front - wall - r;
+            if (r * 2 < roof) return Pixels.over(m.cutout(m.id[m.index(x, at)]), h.roofTile);
+            return r * 2 == roof && at >= 0 ? Pixels.over(m.overheadAt(x, at), h.roofTile) : h.roofTile;
+        }), h.roofTile, h.wall);
+        String b = art.block(Art.Family.OBJECT, piece);
+        c[y] = b == null ? "stone" : b;
     }
 
     /** A cave mouth or gate: solid, and walking into it takes you through. */
@@ -423,7 +432,7 @@ public final class World {
 
     /** The ordinary Minecraft blocks that can appear, so they can be checked against the real game. */
     public static List<String> blockNames() {
-        return List.of("barrier", "bedrock", "dirt", "sandstone", "water", "smooth_stone", "grass_block", "stone");
+        return List.of("barrier", "oak_leaves", "bedrock", "dirt", "sandstone", "water", "smooth_stone", "grass_block", "stone");
     }
 
     // ---- moving around ----

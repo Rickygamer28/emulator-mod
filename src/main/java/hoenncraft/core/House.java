@@ -9,6 +9,9 @@ final class House {
     final String name;
     final int[] picture;
     int[] wall, roof;
+    /** The roof material as a whole tile, and whether the roof carries on over ground you can walk on. */
+    int[] roofTile;
+    boolean overhang;
 
     House(int floor, int wallRows, int wide, int deep, String name, int[] picture) {
         this.floor = floor;

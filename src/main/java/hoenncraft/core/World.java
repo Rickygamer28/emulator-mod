@@ -77,7 +77,7 @@ public final class World {
         finder = new Finder(maps, rules);
         for (GameMap m : maps) for (int i = 0; i < m.kind.length; i++) {
             if (m.house[i] != null) houses.putIfAbsent(m.house[i].name, m.house[i]);
-            else if (!m.inside() && (m.kind[i] == GameMap.Kind.TREE || m.kind[i] == GameMap.Kind.ROCK || m.kind[i] == GameMap.Kind.SOLID && m.thing[i] == null))
+            else if (!m.inside() && (m.kind[i] == GameMap.Kind.TREE || m.kind[i] == GameMap.Kind.ROCK || m.kind[i] == GameMap.Kind.SOLID && m.thing[i] == null && Pixels.solid(m.cutout(m.id[i])) >= 20))
                 blockedTiles.putIfAbsent(m.tileName(m.id[i]), new TileInfo(m.picture(m.id[i]), m.kind[i]));
         }
         numberPictures();
@@ -225,11 +225,7 @@ public final class World {
         boolean corner = sx == 0 && sz == 0;
         foundation(c, top);
         switch (kind) {
-            case WATER -> {
-                c[GROUND - 3] = "sandstone";
-                c[GROUND - 2] = c[GROUND - 1] = "water";
-                c[GROUND] = remember(m, 1, id, sx, sz, () -> art.block(Art.Family.FLAT, Pixels.quarter(m.picture(id), sx, sz)));
-            }
+            case WATER -> sea(c, m, id, sx, sz);
             case GRASS, LONG_GRASS -> {
                 int[] blades = m.blades(id);
                 int n = Pixels.solid(blades);
@@ -265,29 +261,41 @@ public final class World {
             }
             default -> {
                 c[top] = ground(m, id, sx, sz);
-                if (m.index(lx, lz) >= 0) pieces(c, m, m.index(lx, lz), sx, sz, top, Art.Family.OVER);
+                if (m.index(lx, lz) >= 0) pieces(c, m, m.index(lx, lz), sx, sz, top, Art.Family.OVER, false);
             }
         }
+    }
+
+    private void sea(String[] c, GameMap m, int id, int sx, int sz) {
+        for (int y = GROUND; y > FLOOR; y--) c[y] = y < GROUND - 3 ? "dirt" : null;
+        c[GROUND - 3] = "sandstone";
+        c[GROUND - 2] = c[GROUND - 1] = "water";
+        c[GROUND] = remember(m, 1, id, sx, sz, () -> art.block(Art.Family.FLAT, Pixels.quarter(m.picture(id), sx, sz)));
     }
 
     /** A cell with an object on it, or an empty one that the game simply does not let you walk on. */
     private void object(String[] c, GameMap m, int x, int z, int sx, int sz, int top) {
         int i = m.index(x, z);
+        if (m.isWetCell(x, z)) {
+            sea(c, m, m.water, sx, sz);
+            pieces(c, m, i, sx, sz, GROUND, Art.Family.OBJECT, true);
+            return;
+        }
         boolean flat = m.thing[i] != null && m.thing[i].form == Thing.Form.FLAT;
         c[top] = ground(m, flat ? m.id[i] : m.thing[i] == null ? m.id[i] : m.floorUnder(x, z), sx, sz);
-        pieces(c, m, i, sx, sz, top, Art.Family.OBJECT);
+        pieces(c, m, i, sx, sz, top, Art.Family.OBJECT, false);
         barrier(c, top + 1, top + 2);
     }
 
     /** Up to four objects can share a cell, each hanging from its own corner of it. */
-    private void pieces(String[] c, GameMap m, int i, int sx, int sz, int top, Art.Family family) {
+    private void pieces(String[] c, GameMap m, int i, int sx, int sz, int top, Art.Family family, boolean sunk) {
         List<GameMap.Placed> here = m.pieces.get(i);
         if (here == null) return;
         Map<Integer, Integer> taken = new HashMap<>();
         for (GameMap.Placed p : here) {
             int slot = taken.merge(p.level(), 1, Integer::sum) - 1;
             if (slot != sx * 2 + sz) continue;
-            String b = art.block(family, slot == 0 ? p.piece() : new Piece(p.piece().elements() + "@" + slot, p.piece().textures()));
+            String b = art.block(family, slot == 0 && !sunk ? p.piece() : new Piece(p.piece().elements() + "@" + slot + (sunk ? "d" : ""), p.piece().textures()));
             if (b != null) c[top + 1 + p.level() * 2] = b;
         }
     }

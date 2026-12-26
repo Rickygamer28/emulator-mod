@@ -87,7 +87,6 @@ public final class GameMap {
             behaviour[i] = tiles.behaviour(primary, secondary, id);
             colour[i] = tiles.colour(primary, secondary, id);
             kind[i] = classify(behaviour[i], colour[i], blocked[i]);
-            if (blocked[i] && !inside() && (kind[i] == Kind.TREE || kind[i] == Kind.ROCK || kind[i] == Kind.SOLID)) kind[i] = rules.kind(tileName(id), kind[i]);
         }
         for (int i = 0; i < 4; i++) {
             int id = rom.u16(border + i * 2) & 0x3FF;
@@ -104,16 +103,53 @@ public final class GameMap {
             if (i >= 0 && Behaviour.isWarp(behaviour[i])) { blocked[i] = false; kind[i] = Kind.GROUND; }
         }
         readSigns(rom, rom.ptr(header + 4));
+    }
+
+    /** Second step, once the whole game has been counted: decide what everything is. */
+    void sort(Finder finder) {
+        if (!inside()) for (int i = 0; i < kind.length; i++) if (blocked[i]) kind[i] = rules.kind(tileName(id[i]), look(i));
         computeHeights();
         if (!inside()) {
-            markBuildings();
-            for (int i = 0; i < n; i++) {
+            markBuildings(finder);
+            for (int i = 0; i < kind.length; i++) {
                 if (text[i] != null && (kind[i] == Kind.SOLID || kind[i] == Kind.ROCK || kind[i] == Kind.TREE)) kind[i] = Kind.SIGN;
             }
         }
         computeRise();
         findPlainWall();
     }
+
+    /** What a blocked tile outside is, judging by what is left of it without the ground or water behind it. */
+    private Kind look(int i) {
+        Kind was = kind[i];
+        if (was != Kind.TREE && was != Kind.ROCK && was != Kind.SOLID) return was;
+        int[] px = cutout(id[i]);
+        int n = Pixels.solid(px), ink = Pixels.ink(px), green = Pixels.green(px);
+        if (isWetTile(id[i])) return n < 5 ? Kind.WATER : n < 150 ? Kind.SOLID : Kind.ROCK;
+        if (n < 8 || Pixels.blank(picture(id[i]))) return Kind.SOLID;
+        if (!underground() && ink < 14 && (green * 20 >= n * 9 || was == Kind.TREE && green * 10 >= n * 3)) return Kind.TREE;
+        return ink >= 8 ? Kind.SOLID : Kind.ROCK;
+    }
+    private boolean underground() { return type == 4 || type == 5; }
+
+    private final Map<Integer, Boolean> wetTiles = new ConcurrentHashMap<>();
+    /** A tile of open water with something in it, such as a rock. */
+    boolean isWetTile(int metatile) {
+        return water >= 0 && wetTiles.computeIfAbsent(metatile, t -> {
+            int[] px = picture(t);
+            Set<Integer> sea = new HashSet<>();
+            for (int c : picture(water)) sea.add(c);
+            int n = 0;
+            for (int c : px) for (int w : sea) if (Pixels.close(c, w, 12)) { n++; break; }
+            return n >= 6;
+        });
+    }
+    boolean isWetCell(int x, int z) {
+        int i = index(x, z);
+        return i >= 0 && !inside() && blocked[i] && house[i] == null && isWetTile(id[i]) && kind[i] != Kind.ROCK;
+    }
+    /** The most common piece of water on this map, or -1. */
+    int water = -1;
 
     private final Map<Integer, String> tileNames = new ConcurrentHashMap<>();
     String tileName(int metatile) { return tileNames.computeIfAbsent(metatile, t -> Thing.name(picture(t), 16)); }
@@ -152,7 +188,7 @@ public final class GameMap {
         }
         if (!isLoose(x, z)) return null;
         int[] px = cutout(id[i]);
-        return Pixels.solid(px) < 20 ? null : px;
+        return Pixels.solid(px) < (isWetCell(x, z) ? 5 : 20) || Pixels.blank(picture(id[i])) ? null : px;
     }
 
     /** Something that stands on the floor by itself, as opposed to cliffs, trees, walls and buildings. */
@@ -276,6 +312,10 @@ public final class GameMap {
         for (int i = 0; i < kind.length; i++) if (kind[i] == Kind.GROUND || kind[i] == Kind.SAND) count.merge(id[i], 1, Integer::sum);
         plain = count.entrySet().stream().max(Map.Entry.<Integer, Integer>comparingByValue()
             .thenComparing(Map.Entry.comparingByKey())).map(Map.Entry::getKey).orElse(1);
+        Map<Integer, Integer> seas = new HashMap<>();
+        for (int i = 0; i < kind.length; i++) if (kind[i] == Kind.WATER) seas.merge(id[i], 1, Integer::sum);
+        water = seas.entrySet().stream().max(Map.Entry.<Integer, Integer>comparingByValue()
+            .thenComparing(Map.Entry.comparingByKey())).map(Map.Entry::getKey).orElse(-1);
         // Something seen only once or twice may well be a doormat or a doorway rather than ground.
         count.forEach((tile, n) -> { if (n > 2 || tile == plain) tiles.collectGround(primary, secondary, tile, groundTiles); });
         if (!inside()) for (int c : picture(plain)) plainColours.add(c);
@@ -315,7 +355,11 @@ public final class GameMap {
 
     /** Just the object, without the ground around it. */
     int[] cutout(int metatile) {
-        return cutouts.computeIfAbsent(metatile, t -> tiles.pixels(primary, secondary, t, groundTiles, plainColours));
+        return cutouts.computeIfAbsent(metatile, t -> {
+            int[] px = tiles.pixels(primary, secondary, t, groundTiles, plainColours);
+            if (!inside() && isWetTile(t)) Pixels.dry(px);
+            return px;
+        });
     }
 
     /** Blades of grass: whatever is not one of the colours of the plain ground. */
@@ -327,46 +371,72 @@ public final class GameMap {
         return px;
     }
 
-    /** Everything solid around a house door is that house, even if its roof is rock-coloured. */
-    private void markBuildings() {
+    /** Collects the tiles of each building, starting from its door; big things without a door come after that. */
+    private void markBuildings(Finder finder) {
         for (Warp w : warps) {
             int start = index(w.x, w.z);
             if (start < 0 || !Behaviour.isBuildingDoor(behaviour[start])) continue;
             int above = index(w.x, w.z - 1);
-            if (above >= 0 && house[above] != null) { house[start] = house[above]; continue; } // a second door
-            List<Integer> cells = flood(w, 6, 6);
-            // Too big to be a house: it has run into the cliff behind it.
-            if (cells.size() > 60) cells = flood(w, 3, 4);
+            if (above >= 0 && house[above] != null) { house[start] = house[above]; height[start] = height[above]; kind[start] = Kind.HOUSE; continue; } // a second door
+            List<Integer> cells = flood(finder, w.x, w.z);
+            // The wall right above the door always belongs, even if it has little in common with it.
+            if (cells.size() < 3 && above >= 0 && isMass(above)) {
+                List<Integer> more = flood(finder, w.x, w.z - 1);
+                if (!more.contains(start)) more.add(start);
+                cells = more;
+            }
+            build(cells, w.x, w.z, height[start]);
+        }
+        if (underground()) return;
+        for (int s = kind.length - 1; s >= 0; s--) {
+            if (kind[s] != Kind.SOLID || house[s] != null || text[s] != null || isWetCell(s % width, s / width)) continue;
+            List<Integer> cells = flood(finder, s % width, s / width);
+            int x0 = width, x1 = 0, z0 = depth, z1 = 0;
+            for (int i : cells) { x0 = Math.min(x0, i % width); x1 = Math.max(x1, i % width); z0 = Math.min(z0, i / width); z1 = Math.max(z1, i / width); }
+            int area = (x1 - x0 + 1) * (z1 - z0 + 1);
+            if (x1 - x0 >= 2 && z1 - z0 >= 2 && cells.size() * 10 >= area * 7) build(cells, s % width, z1, height[s]);
+        }
+    }
+
+    private record Door(int x, int z) { }
+
+    private void build(List<Integer> cells, int doorX, int doorZ, int floor) {
+            Door w = new Door(doorX, doorZ);
+            int start = index(doorX, doorZ);
             int minZ = w.z, minX = w.x, maxX = w.x;
+            for (int i : cells) minZ = Math.min(minZ, i / width);
             for (int i : cells) {
                 minZ = Math.min(minZ, i / width);
                 minX = Math.min(minX, i % width);
                 maxX = Math.max(maxX, i % width);
             }
-            int rows = w.z - minZ + 1, wide = maxX - minX + 1;
+            int rows = maxZ(cells) - minZ + 1, wide = maxX - minX + 1;
             int[][] parts = new int[wide * rows][];
             for (int i : cells) parts[(i / width - minZ) * wide + i % width - minX] = cutout(id[i]);
             Thing whole = new Thing(wide, rows, parts);
-            House built = new House(height[start], Math.max(1, Math.min(rows, rules.wallRows(whole.name, rows >= 6 ? 3 : rows >= 3 ? 2 : 1))), wide, rows, whole.name, whole.px);
+            House built = new House(floor, Math.max(1, Math.min(rows, rules.wallRows(whole.name, whole.wallRows(rows >= 6 ? rows - 1 : rows >= 3 ? 2 : 1)))), wide, rows, whole.name, whole.px);
             List<int[]> front = new ArrayList<>(), top = new ArrayList<>();
-            for (int i : cells) if (i != start) (i / width > w.z - built.wallRows ? front : top).add(cutout(id[i]));
+            for (int i : cells) if (i != start) (i / width > minZ + rows - 1 - built.wallRows ? front : top).add(cutout(id[i]));
             built.wall = Pixels.material(front);
             built.roof = top.isEmpty() ? built.wall : Pixels.material(top);
             built.roofTile = Pixels.repeat(built.roof);
-            for (int x = minX; x <= maxX; x++) built.overhang |= minZ > 0 && Pixels.solid(overheadAt(x, minZ - 1)) >= 24;
+            int first = minZ;
+            for (int x = minX; x <= maxX; x++) built.overhang |= first > 0 && Pixels.solid(overheadAt(x, first - 1)) >= 24;
             for (int i : cells) {
                 house[i] = built;
-                height[i] = height[start];
+                height[i] = floor;
                 kind[i] = Kind.HOUSE;
             }
-        }
     }
 
-    private List<Integer> flood(Warp w, int reach, int up) {
+    private int maxZ(List<Integer> cells) { int z = 0; for (int i : cells) z = Math.max(z, i / width); return z; }
+
+    /** All the tiles that hang together with this one. */
+    private List<Integer> flood(Finder finder, int startX, int startZ) {
         boolean[] seen = new boolean[kind.length];
         ArrayDeque<Integer> queue = new ArrayDeque<>();
         List<Integer> cells = new ArrayList<>();
-        int start = index(w.x, w.z);
+        int start = index(startX, startZ);
         queue.add(start);
         seen[start] = true;
         while (!queue.isEmpty()) {
@@ -374,10 +444,11 @@ public final class GameMap {
             cells.add(i);
             for (int[] d : new int[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
                 int nx = x + d[0], nz = z + d[1], j = index(nx, nz);
-                if (j < 0 || seen[j] || Math.abs(nx - w.x) > reach || nz > w.z || nz < w.z - up) continue;
-                if (!isMass(j)) continue;
+                if (j < 0 || seen[j] || Math.abs(nx - startX) > 12 || Math.abs(nz - startZ) > 14 || !isMass(j) || house[j] != null) continue;
                 // A letterbox beside the house: it has text and nothing above it.
                 if (text[j] != null && !isMass(index(nx, nz - 1))) continue;
+                int a = d[0] + d[1] > 0 ? i : j, b = a == i ? j : i;
+                if (!finder.together(this, cutout(id[a]), cutout(id[b]), a % width, a / width, d[1] != 0, true)) continue;
                 seen[j] = true;
                 queue.add(j);
             }
@@ -426,9 +497,10 @@ public final class GameMap {
                 rise[i] = inside() && z <= 1 ? 2 : 1;
                 for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) {
                     int j = index(x + dx, z + dz);
-                    if (j >= 0 && walkable(x + dx, z + dz) && height[j] < height[i]) rise[i] = 0;
+                    if (kind[i] == Kind.ROCK && j >= 0 && walkable(x + dx, z + dz) && height[j] < height[i]) rise[i] = 0;
                 }
-                if (cells.size() > 5 && Colours.isRocky(colour[i])) kind[i] = Kind.ROCK;
+                // A boulder by itself, rather than a piece of cliff.
+                if (kind[i] == Kind.ROCK && cells.size() <= 2 && (isWetTile(id[i]) || Pixels.solid(cutout(id[i])) < 235)) kind[i] = Kind.SOLID;
             }
         }
     }

@@ -11,7 +11,7 @@ import java.util.Map;
 
 /**
  * Corrections made by looking at the numbered pictures. Each line is a name and what it should be:
- * flat, wall, stand, box 10 (front 10 pixels high), house 2 (two rows of front wall), tree, rock, solid.
+ * flat, wall, stand, round, box 10 (front 10 pixels high), house 2 (two rows of front wall), tree, rock, solid.
  */
 public final class Rules {
     private final Map<String, String[]> rules = new HashMap<>();
@@ -39,6 +39,7 @@ public final class Rules {
         switch (r[1]) {
             case "flat" -> t.form = Thing.Form.FLAT;
             case "wall" -> t.form = Thing.Form.WALL;
+            case "round" -> t.form = Thing.Form.ROUND;
             case "stand" -> t.form = Thing.Form.STAND;
             case "box" -> { t.form = Thing.Form.BOX; t.front = Math.max(1, Math.min(t.h - 1, number(r, t.front))); }
             default -> { }

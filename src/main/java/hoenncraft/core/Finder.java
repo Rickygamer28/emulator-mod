@@ -28,6 +28,7 @@ final class Finder {
         // Towns share many rooms, and one room copied sixteen times is still only one example.
         Set<Integer> layouts = new HashSet<>();
         for (GameMap m : maps) if (layouts.add(m.layout)) count(m);
+        for (GameMap m : maps) m.sort(this);
         for (GameMap m : maps) find(m);
     }
 
@@ -42,26 +43,41 @@ final class Finder {
     }
     private void add(int tile, int side) { seen.merge((long) tile << 2 | side, 1, Integer::sum); }
 
-    private boolean together(GameMap m, int[] a, int[] b, int ax, int az, boolean down) {
-        int both = 0, same = 0;
+    /**
+     * Do two neighbouring tiles belong to the same thing?
+     * @param building parts of a building may also meet along a horizontal outline, such as the edge of its roof
+     */
+    boolean together(GameMap m, int[] a, int[] b, int ax, int az, boolean down, boolean building) {
+        int both = 0, same = 0, line = 0;
         for (int i = 0; i < 16; i++) {
             int p = down ? a[240 + i] : a[i * 16 + 15], q = down ? b[i] : b[i * 16];
             if (p == 0 || q == 0) continue;
             both++;
             int dr = Math.abs((p >> 16 & 255) - (q >> 16 & 255)), dg = Math.abs((p >> 8 & 255) - (q >> 8 & 255)), db = Math.abs((p & 255) - (q & 255));
-            boolean outline = (p >> 16 & 255) < 100 && (p >> 8 & 255) < 100 && (p & 255) < 125;
-            if (dr + dg + db < 60 && !outline) same++;
+            boolean outline = (p >> 16 & 255) < 110 && (p >> 8 & 255) < 110 && (p & 255) < 130;
+            if (dr + dg + db < 60) { if (outline) line++; else same++; }
         }
         if (both < 2) return false;
         // The part you can walk behind always belongs to what stands below it.
-        if (down && m.walkable(ax, az) && !m.walkable(ax, az + 1)) return true;
+        if (down && !building && m.walkable(ax, az) && !m.walkable(ax, az + 1)) return true;
         int ka = m.tileKey(ax, az), kb = down ? m.tileKey(ax, az + 1) : m.tileKey(ax + 1, az);
-        int n = pairs.getOrDefault(pair(ka, kb, down), 0);
-        double pa = (double) n / Math.max(1, seen.getOrDefault((long) ka << 2 | (down ? 2 : 0), 1));
-        double pb = (double) n / Math.max(1, seen.getOrDefault((long) kb << 2 | (down ? 3 : 1), 1));
+        int n = pairs.getOrDefault(pair(ka, kb, down), 0), na = seen.getOrDefault((long) ka << 2 | (down ? 2 : 0), 1), nb = seen.getOrDefault((long) kb << 2 | (down ? 3 : 1), 1);
+        double pa = (double) n / Math.max(1, na), pb = (double) n / Math.max(1, nb);
         if (n >= 3 && pa >= 0.9 && pb >= 0.9) return true;
-        if (ka != kb && n >= 2 && pa < 0.35 && pb < 0.35) return false;
+        if (ka != kb && na >= 4 && nb >= 4 && pa < 0.35 && pb < 0.35) return false;
+        if (building && down && line >= 9 && Math.min(pa, pb) >= 0.3) return true;
+        if (building && line < both * 0.6 && both >= 6 && alike(a, b)) return true;
         return same >= Math.max(3, both * 0.4);
+    }
+
+    /** Mostly the same colours in both, as in two tiles of one roof. */
+    private static boolean alike(int[] a, int[] b) { return shared(a, b) >= 0.7 && shared(b, a) >= 0.7; }
+    private static double shared(int[] a, int[] b) {
+        Set<Integer> colours = new HashSet<>();
+        for (int c : b) if (c != 0) colours.add(c);
+        int n = 0, in = 0;
+        for (int c : a) if (c != 0) { n++; if (colours.contains(c)) in++; }
+        return n == 0 ? 0 : (double) in / n;
     }
 
     private void find(GameMap m) {
@@ -88,7 +104,7 @@ final class Finder {
 
     private void link(GameMap m, int[][] content, boolean[] done, ArrayDeque<Integer> queue, int a, int b, int from, boolean down) {
         int other = a == from ? b : a;
-        if (content[other] == null || done[other] || !together(m, content[a], content[b], a % m.width, a / m.width, down)) return;
+        if (content[other] == null || done[other] || !together(m, content[a], content[b], a % m.width, a / m.width, down, false)) return;
         done[other] = true;
         queue.add(other);
     }
@@ -118,8 +134,9 @@ final class Finder {
         Map<Thing.Spot, Piece> model = models.get(key);
         if (model == null) {
             try {
-                t.measure(wall * 16, tall, low);
-                if (sign && cells.size() <= 2 || !tall && wall == 0 && t.isSlim()) t.form = Thing.Form.STAND;
+                t.measure(wall * 16, tall || t.isUpright(), low);
+                if (sign && cells.size() <= 2 || !tall && wall == 0 && t.isSlim() && t.columnsSlim()) t.form = Thing.Form.STAND;
+                else if (!tall && !low && wall == 0 && t.isRound()) t.form = Thing.Form.ROUND;
                 rules.apply(t);
                 model = t.pieces();
             } catch (RuntimeException e) {

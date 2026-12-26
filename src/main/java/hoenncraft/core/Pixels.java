@@ -14,6 +14,51 @@ final class Pixels {
         return n;
     }
 
+    /** The dark slate blue that the game outlines everything man-made with. Rocks, cliffs and plants never use it. */
+    static boolean isInk(int c) {
+        int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+        return c != 0 && r < 105 && g < 112 && b > r + 14 && b < r + 58 && b < 150 && Math.abs(r - g) < 26;
+    }
+    static int ink(int[] px) { int n = 0; for (int c : px) if (isInk(c)) n++; return n; }
+    static int green(int[] px) {
+        int n = 0;
+        for (int c : px) if (c != 0 && (c >> 8 & 255) * 10 > (c >> 16 & 255) * 11 && (c >> 8 & 255) * 10 > (c & 255) * 11) n++;
+        return n;
+    }
+    /** The deep blue of the sea. Roofs and glass are a greener blue, rock a greyer one. */
+    static boolean isWet(int c) {
+        int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+        return c != 0 && b > 90 && b * 10 > r * 16 && g * 100 <= b * 66;
+    }
+    /** Foam and spray around things in the water. */
+    static boolean isFoam(int c) {
+        int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+        return c != 0 && b > 185 && b > r + 14 && b >= g;
+    }
+    /** Takes the sea out of a picture, and any foam that is not right against the rock. */
+    static void dry(int[] px) {
+        for (int i = 0; i < 256; i++) if (isWet(px[i])) px[i] = 0;
+        int[] was = px.clone();
+        for (int i = 0; i < 256; i++) {
+            if (!isFoam(was[i])) continue;
+            int near = 0;
+            for (int dy = -3; dy <= 3; dy++) for (int dx = -3; dx <= 3; dx++) {
+                int x = (i & 15) + dx, y = (i >> 4) + dy;
+                if (x >= 0 && y >= 0 && x < 16 && y < 16 && was[y * 16 + x] != 0 && !isFoam(was[y * 16 + x])) near++;
+            }
+            if (near < 5) px[i] = 0;
+        }
+    }
+    static boolean close(int a, int b, int by) {
+        return Math.abs((a >> 16 & 255) - (b >> 16 & 255)) + Math.abs((a >> 8 & 255) - (b >> 8 & 255)) + Math.abs((a & 255) - (b & 255)) <= by;
+    }
+    /** One single colour, like the black outside of a room. */
+    static boolean blank(int[] px) {
+        int same = 0;
+        for (int c : px) if (c == px[136] || (c & 0xFFFFFF) < 0x101010 && (px[136] & 0xFFFFFF) < 0x101010) same++;
+        return same >= 250;
+    }
+
     static int[] upsideDown(int[] px) {
         int[] out = new int[256];
         for (int i = 0; i < 256; i++) out[i] = px[(15 - (i >> 4)) * 16 + (i & 15)];
@@ -52,15 +97,17 @@ final class Pixels {
         double top = -1e9;
         for (Map.Entry<java.nio.IntBuffer, Integer> e : count.entrySet()) {
             int[] px = e.getKey().array();
-            int dark = 0, glass = 0, min = 999, max = 0;
+            long[] sum = new long[3];
+            int inked = 0, glass = 0;
             for (int c : px) {
-                int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255, v = Math.max(r, Math.max(g, b));
-                if (v < 110) dark++;
-                if (b > r + 24) glass++;
-                min = Math.min(min, v);
-                max = Math.max(max, v);
+                for (int i = 0; i < 3; i++) sum[i] += c >> 16 - i * 8 & 255;
+                if (isInk(c)) inked++;
+                if ((c & 255) > (c >> 16 & 255) + 70) glass++;
             }
-            double score = Math.min(8, e.getValue()) - dark / 20.0 - glass / 25.0 - (max - min) / 60.0;
+            // Lettering, posts and window frames differ a lot from their own average; bricks and boards do not.
+            double contrast = 0;
+            for (int c : px) for (int i = 0; i < 3; i++) contrast += Math.abs((c >> 16 - i * 8 & 255) - sum[i] / 256.0) / 256;
+            double score = 0.5 * Math.min(6, e.getValue()) - contrast / 14 - inked / 24.0 - glass / 60.0;
             if (score > top) { top = score; best = px; }
         }
         return best == null ? tiles.isEmpty() ? flat(0x909090) : fill(quarter(tiles.get(0), 0, 0)) : best;

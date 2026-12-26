@@ -1,1 +1,4 @@
 # Corrections by name, taken from the overview pictures. See Rules.java.
+ZURQ6 stand   # gold statue
+2ULS5 stand   # red statue
+CCW4T stand   # drinking fountain

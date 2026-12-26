@@ -60,6 +60,10 @@ public final class Sheet {
     /** Writes all the overview pictures of a world. */
     public static void all(World world, Path folder) throws IOException {
         Files.createDirectories(folder);
+        // Clear out the pages an older version drew here, and nothing else.
+        try (java.util.stream.Stream<Path> old = Files.list(folder)) {
+            for (Path p : old.filter(f -> f.getFileName().toString().matches("(objects|buildings|tiles)-\\d+\\.png")).toList()) Files.delete(p);
+        }
         List<Thing> things = new ArrayList<>(world.finder.things.values());
         things.sort((a, b) -> b.uses != a.uses ? b.uses - a.uses : a.name.compareTo(b.name));
         List<Entry> entries = new ArrayList<>();

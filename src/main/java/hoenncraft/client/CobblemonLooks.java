@@ -36,6 +36,39 @@ final class CobblemonLooks implements Looks {
         Minecraft.getInstance().getToasts().clear();
     }
 
+    private long shownAt;
+    private final Map<Integer, PokemonEntity> shown = new java.util.HashMap<>();
+    @Override public void portrait(int number, net.minecraft.client.gui.GuiGraphics g, int x, int y, float size, float turn) {
+        var level = Minecraft.getInstance().level;
+        if (level == null || failed.contains(number)) return;
+        try {
+            PokemonEntity body = shown.get(number);
+            if (body == null || body.level() != level) {
+                Species species = PokemonSpecies.getByPokedexNumber(number, "cobblemon");
+                if (species == null) return;
+                body = new PokemonEntity(level, PokemonProperties.Companion.parse(species.getResourceIdentifier() + " level=5").create(), CobblemonEntities.POKEMON);
+                body.setNoGravity(true);
+                shown.put(number, body);
+            }
+            if (body.tickCount == 0 || shownAt != level.getGameTime()) {
+                shownAt = level.getGameTime();
+                if (Minecraft.getInstance().player != null) body.setPos(Minecraft.getInstance().player.position());
+                body.tick();
+                body.setDeltaMovement(Vec3.ZERO);
+            }
+            body.setYRot(180);
+            body.yRotO = body.yBodyRot = body.yBodyRotO = body.yHeadRot = body.yHeadRotO = 180;
+            body.setXRot(0);
+            float high = Math.max(0.4F, Math.max(body.getBbHeight(), body.getBbWidth()));
+            g.flush();
+            net.minecraft.client.gui.screens.inventory.InventoryScreen.renderEntityInInventory(g, x, y, size * 1.15F / high, new org.joml.Vector3f(),
+                new org.joml.Quaternionf().rotateZ((float) Math.PI).rotateX(-0.12F).rotateY((float) Math.toRadians(turn)), null, body);
+        } catch (RuntimeException | LinkageError e) {
+            failed.add(number);
+            HoennCraft.LOG.warn("Could not show Pokemon {}", number, e);
+        }
+    }
+
     @Override public float draw(int number, Actor actor, float partial, PoseStack pose, MultiBufferSource buffers, int light) {
         if (failed.contains(number)) return 0;
         try {

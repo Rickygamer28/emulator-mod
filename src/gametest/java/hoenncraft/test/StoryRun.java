@@ -42,11 +42,33 @@ final class StoryRun {
         new Part("door", 80, true, null, "tp @s 11 65 14.29 180 0"),
         new Part("room", 60, true, null, "tp @s ~ ~ ~-3 170 5"),
         new Part("shop", 70, false, a -> a.meet(2), null),
+        new Part("shop_list", 20, false, null, null),
+        new Part("shop_amount", 20, false, null, null),
+        new Part("shop_sure", 20, false, null, null),
+        new Part("shop_done", 30, false, null, null),
+        new Part("shop_left", 20, false, null, null),
+        new Part("bag", 40, false, null, null),
+        new Part("starters", 30, false, null, null),
+        new Part("starter", 60, false, null, null),
         new Part("bye", 30, false, a -> { }, null),
     };
     private static int part = -1, ticks;
 
     private static ServerPlayer player(Minecraft mc) { return mc.getSingleplayerServer().getPlayerList().getPlayers().get(0); }
+
+    /** The screen for the first Pokemon, which only Emerald's own story opens. */
+    private static void starters(Minecraft mc) {
+        var data = new net.minecraft.nbt.CompoundTag();
+        var names = new net.minecraft.nbt.ListTag();
+        for (String s : new String[] {"FIRST", "SECOND", "THIRD"}) names.add(net.minecraft.nbt.StringTag.valueOf(s));
+        data.put("answers", names);
+        data.putIntArray("numbers", new int[] {252, 255, 258});
+        try {
+            var make = Class.forName("hoenncraft.client.StarterScreen").getDeclaredConstructor(net.minecraft.nbt.CompoundTag.class);
+            make.setAccessible(true);
+            mc.setScreen((net.minecraft.client.gui.screens.Screen) make.newInstance(data));
+        } catch (ReflectiveOperationException e) { HoennCraft.LOG.error("STORY no starter screen", e); }
+    }
 
     /** @return false when it is over */
     static boolean play(Minecraft mc) {
@@ -74,6 +96,12 @@ final class StoryRun {
             mc.player.getAbilities().flying = false;
             mc.player.onUpdateAbilities();
             if (p.command != null) mc.player.connection.sendCommand(p.command);
+            if (p.name.startsWith("shop_") && mc.screen != null) mc.screen.keyPressed(257, 0, 0);
+            if (p.name.equals("shop_left") && mc.screen != null) for (int i = 0; i < 3; i++) if (mc.screen != null) mc.screen.keyPressed(256, 0, 0);
+            if (p.name.equals("bag")) hoenncraft.story.Net.reply("menu", 0, "");
+            if (p.name.equals("starters")) starters(mc);
+            if (p.name.equals("starter") && mc.screen != null) { mc.screen.keyPressed(262, 0, 0); mc.screen.keyPressed(257, 0, 0); }
+            if (p.name.equals("bye")) mc.setScreen(null);
             if (p.what != null) mc.getSingleplayerServer().execute(() -> p.what.accept(Adventure.of(player(mc))));
             return true;
         }

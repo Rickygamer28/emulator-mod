@@ -35,6 +35,8 @@ interface Looks {
 
     /** @return its height, or 0 when it could not be drawn */
     float draw(int number, Actor actor, float partial, PoseStack pose, MultiBufferSource buffers, int light);
+    /** One of them in a menu, standing at x, y and turned around. */
+    void portrait(int number, net.minecraft.client.gui.GuiGraphics g, int x, int y, float size, float turn);
     /** Moves the camera during battles. Called every tick. */
     void tick();
     /** Cobblemon invites everybody to pick a starter; in Hoenn the story hands it out. */

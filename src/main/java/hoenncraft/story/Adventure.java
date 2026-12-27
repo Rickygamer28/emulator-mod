@@ -127,6 +127,8 @@ public final class Adventure implements Stage {
         for (ServerPlayer p : server.getPlayerList().getPlayers()) p.sendSystemMessage(Component.literal("HoennCraft checked the whole story. The report is in your pokemon folder: selftest.txt"));
     }
     public static void serverTick() { if (!ACTIVE.isEmpty() && Mons.HERE != null) Mons.HERE.tick(); }
+    /** Settings of Cobblemon that the story needs; before anybody joins, so that everyone gets them. */
+    public static void starting() { Mons.names(); }
     public static void clear() { ACTIVE.clear(); CHANGED.clear(); }
     static boolean isStray(Actor actor) {
         Adventure a = ACTIVE.get(actor.owner);
@@ -205,6 +207,7 @@ public final class Adventure implements Stage {
 
     public void tick() {
         clock++;
+        if (clock == 100) GameFile.entered();
         if (waitingWith != null && clock % 30 == 0 && (Mons.HERE == null || !Mons.HERE.fighting(player))) Net.tell(player, waitingFor, waitingWith);
         if (!welcomed && clock > 40) {
             welcomed = true;
@@ -809,6 +812,7 @@ public final class Adventure implements Stage {
         t.putString("about", book.item(id).about());
         t.putInt("price", price);
         t.putInt("count", count);
+        t.putString("item", Goods.picture(book.item(id)));
         return t;
     }
     private void menu() {
@@ -875,6 +879,16 @@ public final class Adventure implements Stage {
         t.putBoolean("cancel", canCancel);
         window("ask", t);
         if (text == null && !said.isEmpty()) waitingWith.putString("text", said.substring(said.lastIndexOf('\f') + 1));
+    }
+    @Override public void askStarter(String text, List<String> names, int[] species) {
+        battling = false;
+        if (rushing) return;
+        CompoundTag t = new CompoundTag();
+        ListTag list = new ListTag();
+        for (String a : names) list.add(StringTag.valueOf(a));
+        t.put("answers", list);
+        t.putIntArray("numbers", java.util.Arrays.stream(species).map(book::dex).toArray());
+        window("starter", t);
     }
     @Override public void askName(String title) { battling = false; if (rushing) return; CompoundTag t = new CompoundTag(); t.putString("text", title); window("name", t); }
     @Override public void freeze(boolean on) {

@@ -20,9 +20,14 @@ final class NameScreen extends Screen {
         setInitialFocus(box);
         addRenderableWidget(Button.builder(Component.literal("Done"), b -> onClose()).bounds(width / 2 - 40, height / 2 + 18, 80, 20).build());
     }
+    @Override public void renderBackground(GuiGraphics g, int x, int y, float partial) {
+        g.fill(0, 0, width, height, 0x60101828);
+        int w = Math.max(200, font.width(title) + 24);
+        Ui.window(g, (width - w) / 2, height / 2 - 40, w, 88);
+    }
     @Override public void render(GuiGraphics g, int x, int y, float partial) {
         super.render(g, x, y, partial);
-        g.drawCenteredString(font, title, width / 2, height / 2 - 28, 0xFFFFFF);
+        Ui.text(g, font, title.getString(), (width - font.width(title)) / 2, height / 2 - 28, Ui.INK);
     }
     @Override public boolean isPauseScreen() { return false; }
     @Override public boolean keyPressed(int key, int scan, int mods) {

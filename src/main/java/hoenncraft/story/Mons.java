@@ -26,6 +26,25 @@ interface Mons {
         }
     }
 
+    /**
+     * Cobblemon writes ??? above every Pokemon that is not in the Pokedex yet. In the game you simply read their names, so
+     * its own setting for that is switched on while HoennCraft runs. The settings file stays as it is.
+     */
+    static void names() {
+        if (!ModList.get().isLoaded("cobblemon")) return;
+        int found = 0;
+        for (String name : new String[] {"com.cobblemon.mod.common.Cobblemon", "com.cobblemon.mod.common.client.settings.ServerSettings"}) try {
+            // By name, because this has moved around between versions.
+            Class<?> type = Class.forName(name);
+            Object at = type.getField("INSTANCE").get(null);
+            if (name.endsWith(".Cobblemon")) at = type.getMethod("getConfig").invoke(at);
+            for (var m : at.getClass().getMethods()) if (m.getName().equals("setDisplayNameForUnknownPokemon") && m.getParameterCount() == 1) { m.invoke(at, true); found++; }
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
+            HoennCraft.LOG.debug("No names in {}", name);
+        }
+        if (found == 0) HoennCraft.LOG.info("Could not tell Cobblemon to show all names");
+    }
+
     /** Pokemon that were caught or given, not counting empty places. */
     int size(ServerPlayer player);
     boolean exists(int number);

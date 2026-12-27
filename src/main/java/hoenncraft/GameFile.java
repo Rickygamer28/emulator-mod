@@ -39,6 +39,14 @@ public final class GameFile {
         }
     }
 
+    private static World drawn;
+    /** Somebody is in Hoenn now. Only then the game is looked through, and never before the player asked for it. */
+    public static synchronized void entered() {
+        if (world == null || world == drawn) return;
+        drawn = world;
+        overview(world);
+    }
+
     /** Saves the numbered pictures in the background, so loading does not have to wait for them. */
     private static void overview(World loaded) {
         Thread thread = new Thread(() -> {
@@ -96,7 +104,6 @@ public final class GameFile {
                     HoennCraft.LOG.info("  {} pictures: {} of {}", f, loaded.art.used(f), f.blocks * Art.PER_BLOCK);
                 if (loaded.art.refused() > 0) HoennCraft.LOG.warn("  {} pictures did not fit", loaded.art.refused());
                 HoennCraft.LOG.info("Analysed the whole game: {}", loaded.summary());
-                overview(loaded);
                 world = loaded;
                 return loaded;
             } catch (Exception e) {

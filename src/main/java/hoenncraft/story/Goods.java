@@ -44,6 +44,13 @@ final class Goods {
         return known().get(other);
     }
 
+    /** What to draw for it in a menu. */
+    static String picture(Book.Item it) {
+        Item item = find(it);
+        if (item != null) return BuiltInRegistries.ITEM.getKey(item).toString();
+        return it.pocket() == 3 ? "minecraft:music_disc_wait" : it.pocket() == 5 ? "minecraft:bundle" : "minecraft:paper";
+    }
+
     static boolean give(ServerPlayer player, Book.Item it, int count) {
         Item item = find(it);
         if (item == null) return false;

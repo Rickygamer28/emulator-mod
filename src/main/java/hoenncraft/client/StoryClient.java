@@ -58,6 +58,7 @@ final class StoryClient {
                 open.ask(data.getString("text"), data.getList("answers", 8).stream().map(a -> a.getAsString()).toList(), data.getBoolean("cancel"));
                 mc.setScreen(open);
             }
+            case "starter" -> { open = null; mc.setScreen(new StarterScreen(data)); }
             case "name" -> mc.setScreen(new NameScreen(data.getString("text")));
             case "shop" -> { if (mc.screen instanceof ShopScreen s) s.update(data); else mc.setScreen(new ShopScreen(data)); }
             case "menu" -> mc.setScreen(new BagScreen(data));

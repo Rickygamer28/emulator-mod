@@ -16,6 +16,8 @@ public interface Stage {
     boolean read();
     void closeText();
     void ask(String text, List<String> answers, boolean canCancel);
+    /** The same for choosing one of three Pokemon, which deserves a picture. */
+    default void askStarter(String text, List<String> names, int[] species) { ask(text, names, false); }
     /** The text entered or the answer chosen last. */
     void askName(String title);
 

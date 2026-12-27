@@ -73,7 +73,7 @@ final class TalkScreen extends Screen {
         super.render(g, mouseX, mouseY, partial);
         int w = boxWidth(), h = LINE * ROWS + 14, x = (width - w) / 2, y = height - h - 26;
         if (!pages.isEmpty()) {
-            frame(g, x, y, w, h);
+            Ui.window(g, x, y, w, h);
             String text = pages.get(Math.min(page, pages.size() - 1));
             int shown = Math.min(letters, text.length());
             List<FormattedCharSequence> lines = font.split(Component.literal(text.substring(0, shown)), w - 20);
@@ -84,7 +84,7 @@ final class TalkScreen extends Screen {
         int rows = rows(), aw = 40;
         for (String a : answers) aw = Math.max(aw, font.width(a) + 30);
         int ax = x + w - aw, ay = answersTop();
-        frame(g, ax, ay, aw, rows * 14 + 10);
+        Ui.window(g, ax, ay, aw, rows * 14 + 10);
         for (int i = 0; i < rows; i++) {
             int n = i + scroll, ry = ay + 5 + i * 14;
             if (mouseX >= ax && mouseX < ax + aw && mouseY >= ry && mouseY < ry + 14 && (mouseX != lastX || mouseY != lastY)) selected = n;
@@ -97,13 +97,6 @@ final class TalkScreen extends Screen {
     private int lastX, lastY;
     private int rows() { return Math.min(answers.size(), Math.max(3, (height - 130) / 14)); }
     private int answersTop() { return height - (LINE * ROWS + 14) - 26 - (rows() * 14 + 10) - 4; }
-
-    static void frame(GuiGraphics g, int x, int y, int w, int h) {
-        g.fill(x + 1, y, x + w - 1, y + h, 0xFF506890);
-        g.fill(x, y + 1, x + w, y + h - 1, 0xFF506890);
-        g.fill(x + 2, y + 1, x + w - 2, y + h - 1, 0xFFA8C0E0);
-        g.fill(x + 3, y + 3, x + w - 3, y + h - 3, 0xFFF8F8F8);
-    }
 
     @Override public boolean mouseClicked(double mx, double my, int button) {
         if (asking()) {

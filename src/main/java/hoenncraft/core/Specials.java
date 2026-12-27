@@ -176,8 +176,9 @@ final class Specials {
     /** Professor Birch's bag: three Pokemon, and then straight into a battle with the one that chases him. */
     private void starter() {
         List<String> names = new ArrayList<>();
-        for (int i = 0; i < 3; i++) names.add(book.species(book.starter(i)));
-        stage.ask("There are three Pokémon in the bag. Which one do you choose?", names, false);
+        int[] species = new int[3];
+        for (int i = 0; i < 3; i++) names.add(book.species(species[i] = book.starter(i)));
+        stage.askStarter("There are three Pokémon in the bag. Which one do you choose?", names, species);
         script.await(r -> {
             int pick = Math.max(0, Math.min(2, r));
             story.var(0x4023, pick);

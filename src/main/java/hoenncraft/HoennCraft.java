@@ -63,7 +63,7 @@ public final class HoennCraft {
 
     private static final ResourceLocation PACE = ResourceLocation.fromNamespaceAndPath(ID, "hoenn_pace");
     /** Goes up whenever Hoenn is laid out differently, so that worlds made by older versions get rebuilt. */
-    private static final int LAYOUT = 13;
+    private static final int LAYOUT = 14;
     /** The first layout in which every map already lay where it lies now; from there on nobody has to be moved. */
     private static final int SAME_PLACES = 12;
 
@@ -75,6 +75,7 @@ public final class HoennCraft {
         GENERATORS.register(modBus);
         for (Art.Family family : Art.Family.values())
             for (int i = 0; i < family.blocks; i++) BLOCKS.register(family.id(i), () -> new TileBlock(family));
+        BLOCKS.register("ledge", LedgeBlock::new);
         BLOCKS.register(modBus);
         ENTITIES.register(modBus);
         modBus.addListener(Net::register);

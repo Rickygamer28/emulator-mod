@@ -18,6 +18,9 @@ final class StoryRun {
         new Part("pokemon", 50, false, null, "tp @s 17 65 21 180 5"),
         new Part("lying", 40, false, null, "tp @s 9 65 23 0 25"),
         new Part("near", 20, false, null, "tp @s 15 65 20 100 0"),
+        new Part("below", 40, false, null, "tp @s 29 65 28 180 0"),
+        new Part("above", 40, false, null, "tp @s 29 65 22 0 0"),
+        new Part("back again", 20, false, null, "tp @s 15 65 20 180 0"),
         new Part("talk", 50, false, a -> a.meet(1), null),
         new Part("talked", 60, true, null, null),
         new Part("question", 90, false, a -> a.meet(2), null),
@@ -70,6 +73,8 @@ final class StoryRun {
             if (p.what != null) mc.getSingleplayerServer().execute(() -> p.what.accept(Adventure.of(player(mc))));
             return true;
         }
+        // Walking at a ledge from both sides: only the way down may work.
+        mc.options.keyUp.setDown((PARTS[part].name.equals("below") || PARTS[part].name.equals("above")) && ticks > 8);
         if (PARTS[part].keys && ticks % 6 == 0 && mc.screen != null) {
             // Cobblemon's own battle screen: "Fight", and then the first move, which is in the same place.
             if (mc.screen.getClass().getSimpleName().equals("BattleGUI")) { if (ticks % 18 == 0) mc.screen.mouseClicked(45, 167, 0); }

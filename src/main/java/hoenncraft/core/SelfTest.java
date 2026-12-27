@@ -250,7 +250,7 @@ public final class SelfTest {
                     boolean joined = m.elevation[i] == m.elevation[j] || m.elevation[i] == 0 || m.elevation[j] == 0 || m.elevation[i] == 15 || m.elevation[j] == 15;
                     if (joined && Math.abs(m.height[i] - m.height[j]) > 1) issue("step too high", at(m, x, z) + ">" + (m.height[j] - m.height[i]));
                 }
-                if (m.isWarpCell(x, z)) continue;
+                if (m.isWarpCell(x, z) || Behaviour.isLedge(m.behaviour[i])) continue;
                 int top = World.GROUND + m.height[i];
                 for (int q = 0; q < 4; q++) {
                     String[] c = world.column((m.worldX + x) * 2 + (q >> 1), (m.worldZ + z) * 2 + (q & 1));

@@ -264,6 +264,7 @@ public final class World {
                 boolean south = i >= 0 && m.behaviour[i] == Behaviour.LEDGE_SOUTH;
                 c[top + 1] = remember(m, south ? 2 : 3, id, sx, sz, () -> south
                     ? upright(px, sx, sz, 1, Pixels.quarter(px, sx, 0)) : solid(Art.Skin.all(Pixels.quarter(px, sx, sz))));
+                if (i >= 0) c[top + 2] = "hoenncraft:ledge[way=" + (m.behaviour[i] - 56) + "]";
             }
             case TREE -> {
                 if (m.inside()) { object(c, m, lx, lz, sx, sz, top); return; }

@@ -193,6 +193,8 @@ public final class SelfTest {
                 s.resume(stage.answers > 0 ? Math.min(pick, stage.answers - 1) : Math.max(0, pick));
                 if (asked > 200) break;
             }
+            if (stage.crossed && stage.gone == null) stage.gone = new Door(stage.map, stage.x, stage.z, false);
+            stage.crossed = false;
             if (s.ended()) return true;
             issue("never ends", stage.where + " at " + Integer.toHexString(s.place()) + (asked > 200 ? " asking" : ""));
         } catch (RuntimeException | StackOverflowError e) {
@@ -596,12 +598,16 @@ public final class SelfTest {
         @Override public void fade(boolean dark) { }
         @Override public void sound(int id, boolean fanfare) { }
         @Override public void cry(int species) { }
+        private boolean elsewhere;
+        @Override public void on(int key) { elsewhere = key >= 0 && key != map.key(); }
         @Override public void move(int person, int steps) {
+            if (elsewhere && person != PLAYER) return;
             int[] at = person == PLAYER ? new int[] {x, z} : folk.get(person);
             if (at == null) { if (end > 0) issue("moves somebody who is not there", where + " #" + person); return; }
             if (steps < 0) { issue("moves without steps", where); return; }
-            for (int n = 0; n < 200; n++) {
-                int s = map.events.step(steps + n);
+            Events events = map.events;
+            for (int n = 0; n < 1000; n++) {
+                int s = events.step(steps + n);
                 if (s >= 254) break;
                 int d = -1, far = 1;
                 if (s >= 4 && s < 8) d = s - 4; else if (s >= 8 && s < 12) d = s - 8; else if (s >= 12 && s < 16) { d = s - 12; far = 2; }
@@ -609,22 +615,40 @@ public final class SelfTest {
                 else if (s >= 0x8C && s < 0x94) { int k = (s - 0x8C) % 4; at[0] += k % 2 == 0 ? -1 : 1; at[1] += k < 2 ? -1 : 1; }
                 else if (s == 57 || s > 0x63) issue("unknown step", Integer.toHexString(s) + " in " + where);
                 if (d >= 0) { at[0] += WAYS[d][0] * far; at[1] += WAYS[d][1] * far; }
+                // Boat trips move you from map to map without any door.
+                if (person == PLAYER && map.index(at[0], at[1]) < 0) across(at);
             }
             if (person == PLAYER) { x = at[0]; z = at[1]; }
         }
+        private void across(int[] at) {
+            World.Cell next = SelfTest.this.world.cell((map.worldX + at[0]) * 2, (map.worldZ + at[1]) * 2);
+            if (next == null || next.map() == map) return;
+            map = next.map();
+            at[0] = next.x();
+            at[1] = next.z();
+            story.place = map.key();
+            story.forget();
+            laid.clear();
+            moved.clear();
+            folk.clear();
+            for (int when : new int[] {3, 1, 5}) if (map.events.scripts[when] > 0) try { new Script(SelfTest.this.world, story, this, map.events.scripts[when], 0).runNow(); } catch (RuntimeException e) { issue("crash " + trouble(e), at(map) + " crossing"); }
+            fill();
+            crossed = true;
+        }
+        boolean crossed;
         @Override public boolean moving(int person) { return false; }
         @Override public void face(int person, int direction) { }
         @Override public void facePlayer(int person) { }
         @Override public void show(int person, boolean visible) { }
-        @Override public void add(int person) { for (Events.Person p : map.events.people) if (p.id() == person) folk.putIfAbsent(person, moved.getOrDefault(person, new int[] {p.x(), p.z()}).clone()); }
-        @Override public void remove(int person) { folk.remove(person); }
+        @Override public void add(int person) { if (elsewhere) return; for (Events.Person p : map.events.people) if (p.id() == person) folk.putIfAbsent(person, moved.getOrDefault(person, new int[] {p.x(), p.z()}).clone()); }
+        @Override public void remove(int person) { if (!elsewhere) folk.remove(person); }
         @Override public void place(int person, int a, int b, boolean forGood) {
             if (person == PLAYER) { x = a; z = b; return; }
             if (forGood) moved.put(person, new int[] {a, b});
             if (folk.containsKey(person)) folk.put(person, new int[] {a, b});
         }
         @Override public void habit(int person, int movement) { }
-        @Override public int flagOf(int person) { for (Events.Person p : map.events.people) if (p.id() == person) return p.flag(); return 0; }
+        @Override public int flagOf(int person) { if (elsewhere) return 0; for (Events.Person p : map.events.people) if (p.id() == person) return p.flag(); return 0; }
         @Override public int playerX() { return x; }
         @Override public int playerZ() { return z; }
         @Override public int playerFacing() { return facing; }

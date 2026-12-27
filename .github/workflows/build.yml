@@ -87,7 +87,7 @@ jobs:
           done
           for f in run/screenshots/*.png; do mv "$f" "run/before/own_$(basename "$f")"; done
           rm -rf run/screenshots; mv run/before run/screenshots
-          ls run/screenshots; ls run/pokemon/overview/models; cat run/pokemon/models/readme.txt
+          ls run/screenshots; cat run/pokemon/models/readme.txt
           grep -q "used:     PKA2I" run/pokemon/models/readme.txt
       - name: Save the pictures to the screenshots branch
         if: always()

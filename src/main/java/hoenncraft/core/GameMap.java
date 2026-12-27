@@ -743,6 +743,32 @@ public final class GameMap {
     /** Elevation 1 is water and 3 is normal ground; every level above that is two blocks (one tile) higher. */
     private static int level(int elevation) { return elevation <= 3 ? 0 : (elevation - 3) * 2; }
 
+    /** Wherever you may walk from one cell to the next, the ground rises by one block at most: the lower side gets a step. */
+    private void level() {
+        java.util.ArrayDeque<Integer> todo = new java.util.ArrayDeque<>();
+        for (int i = 0; i < height.length; i++) if (stepped(i)) todo.add(i);
+        for (int guard = 0; !todo.isEmpty() && guard < 400000; guard++) {
+            int i = todo.poll(), x = i % width, z = i / width;
+            for (int k = 0; k < 4; k++) {
+                int dx = k == 0 ? 1 : k == 1 ? -1 : 0, dz = k == 2 ? 1 : k == 3 ? -1 : 0, j = index(x + dx, z + dz);
+                if (j < 0 || !stepped(j) || !(elevation[i] == elevation[j] || elevation[i] == 0 || elevation[j] == 0 || elevation[i] == 15 || elevation[j] == 15)) continue;
+                for (int q = 0; q < 2; q++) {
+                    int a = dx != 0 ? height(i, dx > 0 ? 1 : 0, q) : height(i, q, dz > 0 ? 1 : 0);
+                    int bx = dx != 0 ? dx > 0 ? 0 : 1 : q, bz = dx != 0 ? q : dz > 0 ? 0 : 1, b = height(j, bx, bz);
+                    if (a - b < 2 || under[i] >= 0 && Math.abs(under[i] - b) < 2) continue;
+                    if (under[j] >= 0) { height[j]++; todo.add(j); todo.add(i); continue; }
+                    if (ramp[j] == null) ramp[j] = new int[] {height[j], height[j], height[j], height[j]};
+                    ramp[j][bx * 2 + bz] = a - 1;
+                    // The two halves of the cell itself may not be too far apart either.
+                    for (int n = 0; n < 4; n++) for (int m = 0; m < 4; m++) if (((n ^ m) == 1 || (n ^ m) == 2) && ramp[j][n] < ramp[j][m] - 1) ramp[j][n] = ramp[j][m] - 1;
+                    height[j] = Math.max(Math.max(ramp[j][0], ramp[j][1]), Math.max(ramp[j][2], ramp[j][3]));
+                    todo.add(j);
+                }
+            }
+        }
+    }
+    private boolean stepped(int i) { return !blocked[i] && kind[i] != Kind.WATER && kind[i] != Kind.SHALLOW && kind[i] != Kind.VOID && kind[i] != Kind.LEDGE; }
+
     private void computeHeights() {
         java.util.List<int[]> steep = new java.util.ArrayList<>();
         if (inside()) return; // rooms have one floor; the numbers there only say what passes under what
@@ -809,6 +835,7 @@ public final class GameMap {
             }
             height[i] = Math.max(ramp[i][0], ramp[i][3]);
         }
+        level();
         // A doorway sits level with the ground in front of it.
         for (Warp w : warps) {
             int i = index(w.x, w.z), front = index(w.x, w.z + 1);

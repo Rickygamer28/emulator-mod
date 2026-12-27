@@ -92,7 +92,10 @@ final class StoryClient {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer me = mc.player;
         if (me != null && open != null && mc.screen == null && mc.getOverlay() == null) mc.setScreen(open);
-        if (Looks.HERE != null) Looks.HERE.tick();
+        if (Looks.HERE != null) {
+            Looks.HERE.tick();
+            if (mc.level != null && mc.level.dimension() == HoennCraft.HOENN) Looks.HERE.hush();
+        }
         if (me != null && left <= 0 && looking > 0) face(me);
         if (me == null || left <= 0) return;
         left--;

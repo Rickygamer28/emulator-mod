@@ -24,6 +24,8 @@ public interface Stage {
     void sound(int id, boolean fanfare);
     void cry(int species);
 
+    /** The next orders are for somebody on this map, which need not be the one the player is on; -1 ends that. */
+    default void on(int map) { }
     /** Lets someone walk, following the game's own list of steps. */
     void move(int person, int steps);
     boolean moving(int person);

@@ -8,7 +8,7 @@ The mod contains nothing from the game itself.
 - Mac or Linux: run `sh gradlew build`
 
 The first build downloads Minecraft and NeoForge, so it needs internet and can take a while.
-The finished mod is `build/libs/hoenncraft-0.9.3.jar`. Put it in your `mods` folder.
+The finished mod is `build/libs/hoenncraft-0.9.4.jar`. Put it in your `mods` folder.
 
 If the build fails, `build-log.txt` says why.
 
@@ -37,7 +37,7 @@ The first time a new version loads your game file, it checks the whole story in 
 ## Your own models
 Do you want a building or object to look better? Make it in [Blockbench](https://www.blockbench.net) and put the project
 (`.bbmodel`) in `pokemon/models`. The mod writes a `readme.txt` there that explains the steps and says which files it used.
-Its pictures in `pokemon/overview` show the name of every object, and `pokemon/overview/models` has a project to start from.
+Its pictures in `pokemon/overview` show the name of every object, and an empty file `pokemon/models/starters.txt` makes the mod write a project to start from for each one to `pokemon/overview/models`.
 Press F3 + T to see a change. Don't share the projects from `overview`: their pictures come from the game.
 
 Not in yet: music, contests, Secret Bases and the Battle Frontier. Some scenes are simplified.

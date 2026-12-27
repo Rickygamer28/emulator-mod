@@ -30,6 +30,12 @@ final class CobblemonLooks implements Looks {
     private final Map<Actor, Integer> ticked = new WeakHashMap<>();
     private final Set<Integer> failed = new HashSet<>();
 
+    @Override public void hush() {
+        if (CobblemonClient.INSTANCE.getCheckedStarterScreen()) return;
+        CobblemonClient.INSTANCE.setCheckedStarterScreen(true);
+        Minecraft.getInstance().getToasts().clear();
+    }
+
     @Override public float draw(int number, Actor actor, float partial, PoseStack pose, MultiBufferSource buffers, int light) {
         if (failed.contains(number)) return 0;
         try {

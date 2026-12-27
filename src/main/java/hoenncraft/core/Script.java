@@ -28,7 +28,7 @@ public final class Script {
     private final String[] words = {"", "", ""};
     private final int[] local = new int[4];
     private final Deque<Integer> back = new ArrayDeque<>();
-    private int at, compared, ticks, person, lastMoved;
+    private int at, compared, ticks, person, lastMoved, lastMap = -1;
     private Wait wait = Wait.NOTHING;
     private java.util.function.IntConsumer then;
     private boolean ended, shown;
@@ -64,7 +64,12 @@ public final class Script {
                     wait = Wait.NOTHING;
                     if (now != null) { now.run(); continue; }
                 }
-                case STEPS -> { if (stage.moving(lastMoved)) return; }
+                case STEPS -> {
+                    stage.on(lastMap);
+                    boolean busy = stage.moving(lastMoved);
+                    stage.on(-1);
+                    if (busy) return;
+                }
                 case TIME -> { if (--ticks > 0) return; }
                 default -> { }
             }
@@ -182,14 +187,13 @@ public final class Script {
             case 0x47 -> result(stage.has(value(a[0]), value(a[1])) ? 1 : 0);
             case 0x48 -> result(book.item(value(a[0])).pocket());
             case 0x4A, 0x4C, 0x4D -> result(0);
-            case 0x4F, 0x50 -> { lastMoved = value(a[0]); stage.move(lastMoved, target(a[1])); }
-            case 0x51, 0x52 -> { int who = value(a[0]); if (who != 0) lastMoved = who; wait = Wait.STEPS; }
-            case 0x53, 0x54 -> { int who = value(a[0]); story.flag(stage.flagOf(who), true); stage.remove(who); }
-            case 0x55, 0x56 -> stage.add(value(a[0]));
+            case 0x4F, 0x50 -> { lastMoved = value(a[0]); lastMap = op == 0x50 ? a[2] << 8 | a[3] : -1; stage.on(lastMap); stage.move(lastMoved, target(a[1])); stage.on(-1); }
+            case 0x51, 0x52 -> { int who = value(a[0]); if (who != 0) { lastMoved = who; lastMap = op == 0x52 ? a[1] << 8 | a[2] : -1; } wait = Wait.STEPS; }
+            case 0x53, 0x54 -> { if (op == 0x54) stage.on(a[1] << 8 | a[2]); int who = value(a[0]); story.flag(stage.flagOf(who), true); stage.remove(who); stage.on(-1); }
+            case 0x55, 0x56 -> { if (op == 0x56) stage.on(a[1] << 8 | a[2]); stage.add(value(a[0])); stage.on(-1); }
             case 0x57 -> stage.place(value(a[0]), value(a[1]), value(a[2]), false);
             case 0x63 -> stage.place(value(a[0]), value(a[1]), value(a[2]), true);
-            case 0x58 -> stage.show(value(a[0]), true);
-            case 0x59 -> stage.show(value(a[0]), false);
+            case 0x58, 0x59 -> { stage.on(a[1] << 8 | a[2]); stage.show(value(a[0]), op == 0x58); stage.on(-1); }
             case 0x5A -> { if (person > 0) stage.facePlayer(person); }
             case 0x5B -> stage.face(value(a[0]), Math.max(0, a[1] - 1) & 3);
             case 0x5C -> trainer(a);

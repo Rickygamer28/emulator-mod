@@ -365,7 +365,7 @@ public final class Adventure implements Stage {
             double x0 = m.worldX * 2, z0 = m.worldZ * 2, dx = Math.max(0, Math.max(x0 - px, px - x0 - m.width * 2)), dz = Math.max(0, Math.max(z0 - pz, pz - z0 - m.depth * 2)), far = Math.max(dx, dz);
             Map<Integer, Someone> there = folk.get(m.key());
             if (there == null && far < NEAR && (m.outdoors || m.key() == story.place)) fill(m, folk.computeIfAbsent(m.key(), k -> new HashMap<>()));
-            else if (there != null && far > FAR && m.key() != story.place) { there.values().forEach(this::vanish); folk.remove(m.key()); }
+            else if (there != null && far > FAR && m.key() != story.place && (script == null || there.values().stream().noneMatch(s -> s.steps >= 0))) { there.values().forEach(this::vanish); folk.remove(m.key()); }
         }
         ServerLevel level = player.serverLevel();
         for (Map<Integer, Someone> m : folk.values()) for (Someone s : m.values()) {
@@ -418,7 +418,7 @@ public final class Adventure implements Stage {
             self.facing = playerFacing();
             return self;
         }
-        Map<Integer, Someone> here = folk.get(story.place);
+        Map<Integer, Someone> here = folk.get(named >= 0 ? named : story.place);
         return here == null ? null : here.get(id);
     }
     private Someone standing(GameMap map, int x, int z) {
@@ -878,6 +878,8 @@ public final class Adventure implements Stage {
     }
     @Override public void cry(int species) { }
 
+    private int named = -1;
+    @Override public void on(int map) { named = map; }
     @Override public void move(int person, int steps) {
         if (person != PLAYER) speaker = person;
         Someone s = someone(person);
@@ -909,7 +911,7 @@ public final class Adventure implements Stage {
         }
     }
     @Override public void remove(int person) {
-        Map<Integer, Someone> here = folk.get(story.place);
+        Map<Integer, Someone> here = folk.get(named >= 0 ? named : story.place);
         if (here != null) vanish(here.remove(person));
     }
     @Override public void place(int person, int x, int z, boolean forGood) {
@@ -922,7 +924,7 @@ public final class Adventure implements Stage {
         Someone s = someone(person);
         if (s != null && s != self) { s.habit = movement; look(s, book.facing(movement)); }
     }
-    private GameMap map() { return story.place < 0 ? null : world.map(story.place >> 8, story.place & 255); }
+    private GameMap map() { int at = named >= 0 ? named : story.place; return at < 0 ? null : world.map(at >> 8, at & 255); }
     @Override public int flagOf(int person) {
         GameMap m = map();
         if (m != null) for (Events.Person p : m.events.people) if (p.id() == person) return p.flag();

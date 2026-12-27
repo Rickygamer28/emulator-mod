@@ -59,7 +59,7 @@ final class Replacements {
             try (Stream<Path> all = Files.list(folder())) { files = all.filter(Files::isRegularFile).sorted().toList(); }
             for (Path file : files) {
                 String name = file.getFileName().toString(), code = Custom.code(name);
-                if (name.equals("readme.txt") || name.startsWith(".")) continue;
+                if (name.equals("readme.txt") || name.equals("starters.txt") || name.startsWith(".")) continue;
                 String problem = null;
                 if (!name.toLowerCase(java.util.Locale.ROOT).endsWith(".bbmodel")) problem = "save it as a Blockbench project, which ends in .bbmodel";
                 else if (code == null) problem = "the name has to start with the 5 letters and numbers from the overview pictures";
@@ -88,7 +88,8 @@ final class Replacements {
         Put a Blockbench project (.bbmodel) in this folder and it replaces that object or building everywhere.
 
         1. Find the object in the pictures in the overview folder. The 5 letters and numbers above it are its name.
-        2. Open the file with that name from overview/models in Blockbench. It shows how big the object is and where it stands.
+        2. Make an empty file called starters.txt in this folder and start Minecraft once. That fills overview/models with a
+           Blockbench project for every object (about 50 MB). It shows how big the object is and where it stands.
         3. Build your own model in the same place and delete the part called "from the game".
         4. Save the project in this folder. Keep the name, or add something behind it, like "1A2B3 my house.bbmodel".
         5. In Minecraft, press F3 + T to see it.

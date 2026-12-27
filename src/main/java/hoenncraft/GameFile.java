@@ -45,7 +45,7 @@ public final class GameFile {
             selfTest(loaded);
             try {
                 Sheet.all(loaded, folder().resolve("overview"));
-                Sheet.projects(loaded, folder().resolve("overview").resolve("models"));
+                if (Files.exists(folder().resolve("models").resolve("starters.txt"))) Sheet.projects(loaded, folder().resolve("overview").resolve("models"));
                 Sheet.maps(loaded, folder().resolve("overview").resolve("maps"));
                 HoennCraft.LOG.info("Saved the overview pictures in {}", folder().resolve("overview"));
             } catch (Exception e) {

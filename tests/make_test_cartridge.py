@@ -162,8 +162,10 @@ nurse = put(b'\x6a\x5a'+msg('I heal your team.', 4)+b'\x25'+H(0)+b'\x28'+H(12)+m
 shop = put(b'\x6a\x5a\x86'+P(put(H(4, 13, 0), 2))+REL, 1)
 gift = put(b'\x6a\x5a\x79'+H(277)+b'\x05'+H(0)+bytes(9)+b'\x29'+H(0x860)+msg('Take good care of it!', 4)+REL, 1)
 walk = put(b'\x69\x4f'+H(1)+P(steps(0x0A, 0x0A, 0x56, 0x0B, 0x0B))+b'\x51'+H(0)+msg('Watch out!', 4)+b'\x4f'+H(255)+P(steps(0x0A, 0x03))+b'\x51'+H(0)+b'\x16'+H(0x4060, 1)+REL, 1)
+# A trip that crosses into the next map without a door, with company, as the boats do
+ride = put(b'\x69\x4f'+H(7)+P(steps(*[0x18]*22))+b'\x4f'+H(255)+P(steps(*[0x18]*22))+b'\x51'+H(0)+b'\x55'+H(1)+b'\x16'+H(0x4070, 1)+msg('We are there!', 4)+REL, 1)
 arrive = put(b'\x29'+H(0x86F)+b'\x2b'+H(0x121)+b'\x07\0'+P(put(b'\x65'+H(2)+b'\x07\x03', 1))+b'\xa2'+H(12, 7, 0, 1)+END, 1)
-people = [person(1, 1, 7, 8, 9, talk), person(2, 1, 10, 13, 1, ask), person(3, 2, 15, 9, 8, rival, 0, 1, 3), person(4, 59, 4, 13, 0, ball, 0x3E8), person(5, 1, 12, 8, 8, gift), person(6, 1, 13, 8, 8, talk, 0x122), person(7, 95, 8, 8, 8, talk)]
+people = [person(1, 1, 7, 8, 9, talk), person(2, 1, 10, 13, 1, ask), person(3, 2, 15, 9, 8, rival, 0, 1, 3), person(4, 59, 4, 13, 0, ball, 0x3E8), person(5, 1, 12, 8, 8, gift), person(6, 1, 13, 8, 8, talk, 0x122), person(7, 95, 8, 8, 8, ride)]
 town = mp(["TTTTTTTTTTTTTTTTTTTT",
            "TTTTTTTTTTTTTTTTTTTT",
            "TT.HHHHH......hhhhTT",

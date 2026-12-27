@@ -69,6 +69,8 @@ jobs:
           : > client.log
           for round in 1 2 3 4; do
             q=$([ $round = 1 ] && echo false || echo true)
+            # The last round shows models of the player's own, next to the pictures without them.
+            if [ $round = 4 ]; then python3 tests/make_test_models.py run/pokemon/models; mv run/screenshots run/before; fi
             timeout -k 5 600 xvfb-run -a -s "-screen 0 1280x800x24" sh gradlew runClient -Pgametest -Pquick=$q $([ $round -le 2 ] && echo -Pcobblemon) --no-daemon > round.log 2>&1 &
             job=$!; quiet=0
             while kill -0 $job 2>/dev/null; do
@@ -83,7 +85,10 @@ jobs:
             echo "ROUND $round finished, quiet=$quiet" >> round.log
             cat round.log >> client.log
           done
-          ls run/screenshots
+          for f in run/screenshots/*.png; do mv "$f" "run/before/own_$(basename "$f")"; done
+          rm -rf run/screenshots; mv run/before run/screenshots
+          ls run/screenshots; ls run/pokemon/overview/models; cat run/pokemon/models/readme.txt
+          grep -q "used:     PKA2I" run/pokemon/models/readme.txt
       - name: Save the pictures to the screenshots branch
         if: always()
         run: |

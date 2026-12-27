@@ -11,9 +11,9 @@ import java.util.Map;
  * and from above at once: a point z pixels down the floor and h pixels up is drawn at row z - h. Knowing how tall the
  * front is, that can be undone exactly: the front stands up and the rest becomes the top.
  */
-class Thing {
+public class Thing {
     enum Form { FLAT, WALL, THIN, STAND, ROUND, BOX, SEAT }
-    record Spot(int x, int z, int level) { }
+    public record Spot(int x, int z, int level) { }
 
     /** Size in tiles, and the joined picture in pixels. */
     final int wide, deep, w, h;

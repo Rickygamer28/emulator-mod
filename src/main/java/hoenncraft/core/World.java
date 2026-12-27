@@ -157,6 +157,36 @@ public final class World {
     private int troubles;
     private String trouble;
 
+    /** Which part of which object or building a block shows; x, y and z say how far the block is from the corner of that part. */
+    public record Owner(String name, Thing.Spot spot, java.util.Set<Thing.Spot> all, int x, int y, int z) { }
+    private final ThreadLocal<Map<Integer, Owner>> notes = new ThreadLocal<>();
+    private void note(int y, String name, Thing.Spot spot, Map<Thing.Spot, Piece> model, int dx, int dy, int dz) {
+        Map<Integer, Owner> list = notes.get();
+        if (list != null) list.put(y, new Owner(name, spot, model.keySet(), dx, dy, dz));
+    }
+    /** What the block at this place belongs to, when it is one of the wanted objects; otherwise null. */
+    public Owner owner(int blockX, int blockY, int blockZ, java.util.Set<String> wanted) {
+        Cell cell = cell(blockX, blockZ);
+        if (cell == null) return null;
+        GameMap m = cell.map();
+        int i = m.index(cell.x(), cell.z());
+        House h = m.house[i] != null ? m.house[i] : m.canopy[i];
+        boolean any = h != null && wanted.contains(h.model.title);
+        for (GameMap.Placed p : m.pieces.getOrDefault(i, java.util.List.of())) any |= wanted.contains(p.name());
+        if (!any) return null;
+        Map<Integer, Owner> list = new HashMap<>();
+        notes.set(list);
+        try { column(blockX, blockZ); } finally { notes.remove(); }
+        Owner found = list.get(blockY);
+        return found != null && wanted.contains(found.name()) ? found : null;
+    }
+    /** The names of everything that can be replaced. */
+    public java.util.Set<String> names() {
+        java.util.Set<String> all = new java.util.HashSet<>(finder.projects.keySet());
+        for (House h : houses.values()) all.add(h.model.title);
+        return all;
+    }
+
     /** The blocks at one x/z, indexed by y. Null means air. */
     public String[] column(int blockX, int blockZ) {
         try {
@@ -303,7 +333,10 @@ public final class World {
                 House above = m.canopy[m.index(lx, lz)];
                 if (corner && above != null) for (int level = 0; level < 24 && top + 1 + level * 2 < HEIGHT; level++) {
                     Piece piece = above.pieces.get(new Thing.Spot(lx - above.x, lz - above.z, level));
-                    if (piece != null) c[top + 1 + level * 2] = art.block(Art.Family.OVER, piece);
+                    if (piece != null) {
+                        c[top + 1 + level * 2] = art.block(Art.Family.OVER, piece);
+                        note(top + 1 + level * 2, above.model.title, new Thing.Spot(lx - above.x, lz - above.z, level), above.pieces, 0, 0, 0);
+                    }
                 }
             }
         }
@@ -363,6 +396,7 @@ public final class World {
             if (slot != sx * 2 + sz) continue;
             String b = art.block(family, slot == 0 && !sunk ? p.piece() : new Piece(p.piece().elements() + "@" + slot + (sunk ? "d" : ""), p.piece().textures()));
             if (b != null) c[top + 1 + p.level() * 2] = b;
+            note(top + 1 + p.level() * 2, p.name(), p.spot(), p.model(), sx, sunk ? 1 : 0, sz);
         }
     }
 
@@ -469,6 +503,7 @@ public final class World {
             if (piece == null) continue;
             String b = art.block(Art.Family.BUILDING, piece);
             if (top + 1 + level * 2 < HEIGHT) c[top + 1 + level * 2] = b == null ? "stone" : b;
+            note(top + 1 + level * 2, h.model.title, new Thing.Spot(tx, tz, level), h.pieces, 0, 0, 0);
         }
         barrier(c, top + 1, Math.min(HEIGHT - 1, top + high));
     }

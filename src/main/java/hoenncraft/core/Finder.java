@@ -22,6 +22,8 @@ final class Finder {
     /** Objects that could not be modelled and were left flat. */
     final List<String> failed = new ArrayList<>();
     private final Map<String, Map<Thing.Spot, Piece>> models = new HashMap<>();
+    /** By name: what an object is made of. */
+    final Map<String, Map<Thing.Spot, Piece>> projects = new java.util.TreeMap<>();
 
     private final Map<String, Map<Thing.Spot, Piece>> buildings = new HashMap<>();
     /** The model of a building, made once for all the places where it stands. */
@@ -214,12 +216,14 @@ final class Finder {
             }
             if (known != null) { known.form = t.form; known.front = t.front; }
             models.put(key, model);
+            if (!model.isEmpty()) projects.putIfAbsent(t.name, model);
         }
         for (int i : cells) { m.thing[i] = known != null ? known : t; if (m.walkable(i % m.width, i / m.width) && (m.adopted[i] || m.stoodOn(i % m.width, i / m.width))) m.raised[i] = true; }
         int ox = x0, oz = z0;
+        Map<Thing.Spot, Piece> complete = model;
         model.forEach((spot, piece) -> {
             int i = m.index(ox + spot.x(), oz + spot.z());
-            if (i >= 0) m.pieces.computeIfAbsent(i, k -> new ArrayList<>()).add(new GameMap.Placed(spot.level(), piece));
+            if (i >= 0) m.pieces.computeIfAbsent(i, k -> new ArrayList<>()).add(new GameMap.Placed(spot.level(), piece, t.name, spot, complete));
         });
     }
 }

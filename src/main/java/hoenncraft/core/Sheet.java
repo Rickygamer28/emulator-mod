@@ -83,6 +83,17 @@ public final class Sheet {
         }
         write(folder, "people", entries);
     }
+    /** Every object and building as a Blockbench project, to start a better model from. */
+    public static void projects(World world, Path folder) throws IOException {
+        Files.createDirectories(folder);
+        for (String name : world.finder.projects.keySet()) save(folder, name, Custom.project(name, world.finder.projects.get(name)));
+        for (House h : world.houses.values()) save(folder, h.model.title, Custom.project(h.model.title, h.pieces));
+    }
+    private static void save(Path folder, String name, String project) throws IOException {
+        Path file = folder.resolve(name + ".bbmodel");
+        if (!Files.exists(file) || Files.size(file) != project.length()) Files.writeString(file, project);
+    }
+
     /**
      * Flat pictures of the maps as the game shows them, for comparing with what was built: the map, only the parts
      * drawn over the player, and one pixel per tile with its number, behaviour, height and whether it is blocked.

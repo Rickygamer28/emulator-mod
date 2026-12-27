@@ -19,6 +19,7 @@ import net.neoforged.neoforge.common.NeoForge;
 public final class HoennCraftClient {
     public HoennCraftClient(IEventBus modBus) {
         modBus.addListener(TilePack::register);
+        modBus.addListener(Replacements::bake);
         StoryClient.register(modBus);
         NeoForge.EVENT_BUS.addListener(HoennCraftClient::addButton);
     }

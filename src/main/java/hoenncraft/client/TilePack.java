@@ -42,8 +42,8 @@ final class TilePack implements PackResources {
     static void register(AddPackFindersEvent event) {
         if (event.getPackType() != PackType.CLIENT_RESOURCES) return;
         Pack.ResourcesSupplier supplier = new Pack.ResourcesSupplier() {
-            @Override public PackResources openPrimary(PackLocationInfo info) { return new TilePack(); }
-            @Override public PackResources openFull(PackLocationInfo info, Pack.Metadata metadata) { return new TilePack(); }
+            @Override public PackResources openPrimary(PackLocationInfo info) { fresh(); return new TilePack(); }
+            @Override public PackResources openFull(PackLocationInfo info, Pack.Metadata metadata) { fresh(); return new TilePack(); }
         };
         Pack pack = Pack.readMetaAndCreate(INFO, supplier, PackType.CLIENT_RESOURCES,
             new PackSelectionConfig(true, Pack.Position.BOTTOM, false));
@@ -53,9 +53,23 @@ final class TilePack implements PackResources {
     /** False when the game file turned up after the textures were loaded. */
     static synchronized boolean upToDate() { return files != null && builtFor == GameFile.world(); }
 
+    private static Map<String, byte[]> own;
+    /** Minecraft is loading its resources again, so look for new models too. */
+    private static synchronized void fresh() { own = null; }
     private static synchronized Map<String, byte[]> files() {
+        Map<String, byte[]> built = built();
+        if (own == null) {
+            Replacements.load();
+            own = new TreeMap<>(built);
+            Replacements.textures(own::put);
+        }
+        return own;
+    }
+
+    private static Map<String, byte[]> built() {
         World world = GameFile.world();
         if (files != null && builtFor == world) return files;
+        own = null;
         Map<String, byte[]> out = new TreeMap<>();
         out.put("models/block/none.json", utf8("{\"textures\":{\"particle\":\"minecraft:block/stone\"},\"elements\":[]}"));
         out.put("blockstates/deck.json", utf8("{\"variants\":{\"\":{\"model\":\"hoenncraft:block/none\"}}}"));

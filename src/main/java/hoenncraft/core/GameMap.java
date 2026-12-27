@@ -18,7 +18,7 @@ public final class GameMap {
         public boolean dynamic() { return map == 127 && group == 127; }
     }
     /** A chunk of an object standing on some cell, and how many tiles up it is. */
-    record Placed(int level, Piece piece) {}
+    record Placed(int level, Piece piece, String name, Thing.Spot spot, Map<Thing.Spot, Piece> model) {}
     public record Link(int direction, int offset, int group, int map) {}
 
     public final int group, num, width, depth, type;

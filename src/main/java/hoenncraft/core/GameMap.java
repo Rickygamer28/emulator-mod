@@ -163,7 +163,7 @@ public final class GameMap {
             int x = side == 0 ? 0 : width - 1, out = side == 0 ? 0 : 15;
             int[] px = picture(id[x]);
             int black = Pixels.black(px);
-            if (blocked[x] && blocked[x + width] && kind[x] != Kind.VOID && black >= 40 && black < 230 && slanted(px, out, false)) {
+            if (blocked[x] && blocked[x + width] && kind[x] != Kind.VOID && black >= 12 && black < 230 && slanted(px, out, false)) {
                 kind[x] = kind[x + width] = Kind.VOID;
                 thing[x] = thing[x + width] = null;
                 niche[x] = niche[x + width] = false;
@@ -182,7 +182,7 @@ public final class GameMap {
         for (int p = 0; p < 256; p++) if (Pixels.isBlack(px[p])) rows[p >> 4]++;
         if (!Pixels.isBlack(px[(below ? 240 : 0) + out])) return false;
         for (int y = 1; y < 16; y++) if (below ? rows[y] < rows[y - 1] : rows[y] > rows[y - 1]) return false;
-        return Math.abs(rows[0] - rows[15]) >= 8;
+        return Math.abs(rows[0] - rows[15]) >= 4;
     }
 
     /** Second step, once the whole game has been counted: decide what everything is. */

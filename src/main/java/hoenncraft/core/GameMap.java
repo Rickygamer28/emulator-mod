@@ -86,6 +86,7 @@ public final class GameMap {
         under = new int[n];
         underTile = new int[n];
         Arrays.fill(under, -1);
+        pier = new boolean[n];
         rise = new int[n];
         house = new House[n];
         thing = new Thing[n];
@@ -866,6 +867,48 @@ public final class GameMap {
             }
         }
     }
+    /** Planks out over the water: a deck on posts instead of a block of earth. */
+    final boolean[] pier;
+    private void piers() {
+        boolean[] seen = new boolean[height.length];
+        for (int start = 0; start < height.length; start++) {
+            if (seen[start] || !planks(start)) continue;
+            java.util.List<Integer> all = new java.util.ArrayList<>(List.of(start));
+            seen[start] = true;
+            int water = 0, edge = 0, sea = -1;
+            for (int at = 0; at < all.size(); at++) {
+                int i = all.get(at), x = i % width, z = i / width;
+                for (int k = 0; k < 4; k++) {
+                    int j = index(x + (k == 0 ? 1 : k == 1 ? -1 : 0), z + (k == 2 ? 1 : k == 3 ? -1 : 0));
+                    if (j >= 0 && planks(j) && height[j] == height[start]) { if (!seen[j]) { seen[j] = true; all.add(j); } continue; }
+                    edge++;
+                    if (j >= 0 && kind[j] == Kind.WATER) { water++; sea = j; }
+                }
+            }
+            if (sea < 0 || water * 2 < edge || all.size() > 80) continue;
+            for (int i : all) { pier[i] = true; under[i] = height[sea]; underTile[i] = open(sea); }
+        }
+    }
+    private boolean planks(int i) {
+        if (blocked[i] || kind[i] != Kind.GROUND && kind[i] != Kind.BRIDGE || height[i] < 2 || under[i] >= 0 || ramp[i] != null || thing[i] != null) return false;
+        int[] px = picture(id[i]);
+        return Pixels.green(px) < 40 && isWarpCell(i % width, i / width) == false;
+    }
+    /** The most common water around, without the shade of the pier. */
+    private int open(int cell) {
+        Map<Integer, Integer> count = new java.util.HashMap<>();
+        for (int i = 0; i < kind.length; i++) if (kind[i] == Kind.WATER) count.merge(id[i], 1, Integer::sum);
+        return count.entrySet().stream().max(Map.Entry.<Integer, Integer>comparingByValue().thenComparing(Map.Entry.comparingByKey())).map(Map.Entry::getKey).orElse(id[cell]);
+    }
+    /** Is there a post in this corner? At every other tile along the sides, where there is water. */
+    boolean post(int i, int sx, int sz) {
+        int x = i % width, z = i / width;
+        if ((x + z & 1) != 0) return false;
+        if (sx == 0 && sz == 1) return wet(x, z + 1) || wet(x - 1, z);
+        return sx == 1 && (wet(x + 1, z) || sz == 0 && wet(x, z - 1)) && (sz == 0 || !wet(x, z + 1));
+    }
+    private boolean wet(int x, int z) { int i = index(x, z); return i >= 0 && kind[i] == Kind.WATER; }
+
     private boolean stepped(int i) { return !blocked[i] && kind[i] != Kind.WATER && kind[i] != Kind.SHALLOW && kind[i] != Kind.VOID && kind[i] != Kind.LEDGE; }
 
     private void computeHeights() {
@@ -935,6 +978,7 @@ public final class GameMap {
             height[i] = Math.max(ramp[i][0], ramp[i][3]);
         }
         level();
+        piers();
         // A doorway sits level with the ground in front of it.
         for (Warp w : warps) {
             int i = index(w.x, w.z), front = index(w.x, w.z + 1);

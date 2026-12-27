@@ -230,7 +230,7 @@ public final class World {
             if (m.house[i] != null) house(c, m, lx, lz, sx, sz, i);
             else if (touchDoor(x, z)) opening(c, m, lx, lz, sx, sz, i);
             else build(c, m, x, z, sx, sz, m.kind[i], m.id[i], m.height(i, sx, sz), m.rise[i]);
-            if (!m.inside() && m.house[i] == null) slope(c, m, lx, lz, sx, sz);
+            if (!m.inside() && m.house[i] == null) { bank(c, m, lx, lz, sx, sz); slope(c, m, lx, lz, sx, sz); }
             if (m.inside()) room(c, m, lx, lz, sx, sz);
             else if (m.cave()) cave(c, m, lx, lz, sx, sz);
         } else if (x < INTERIORS_X - 5000) {
@@ -263,6 +263,18 @@ public final class World {
 
     // ---- slopes ----
 
+    /** Where the ground drops off beside a tile, rock shows instead of bare earth. */
+    private void bank(String[] c, GameMap m, int x, int z, int sx, int sz) {
+        int i = m.index(x, z), own = m.height(i, sx, sz), top = GROUND + own;
+        if (peak == null || m.under[i] >= 0) return;
+        boolean drop = false;
+        for (int q = 0; q < 9 && !drop; q++) {
+            int j = m.index(x + q % 3 - 1, z + q / 3 - 1);
+            drop = j >= 0 && j != i && (m.under[j] >= 0 || m.house[j] == null && m.height[j] <= own - 2);
+        }
+        if (!drop) return;
+        for (int y = Math.max(FLOOR + 1, top - 5); y < top; y++) if ("dirt".equals(c[y]) && rock(peak, peakTile, peak.picture(peakTile), y, sx, sz) instanceof String r) c[y] = r;
+    }
     private int relief(int x, int z) { Land l = land(x, z); return l == null ? 0 : l.relief(x, z); }
     /** The height of the ground where somebody can walk at a block, or a very low number. */
     private int surface(GameMap from, int fromCell, int blockX, int blockZ) {
@@ -273,17 +285,36 @@ public final class World {
         int a = from.elevation[fromCell], b = m.elevation[i];
         return a == b || a == 0 || b == 0 || a == 15 || b == 15 ? m.height(i, blockX & 1, blockZ & 1) : -999;
     }
-    /** Where the ground beside a block is one higher, two low steps lead up to it. */
+    /** Which form of slope a block gets: its ground rises towards whatever is one block higher next to it. */
+    private int form(GameMap m, int x, int z, int sx, int sz) {
+        int i = m.index(x, z), own = m.height(i, sx, sz), high = 0, cx = (m.worldX + x) * 2, cz = (m.worldZ + z) * 2, bx = cx + sx, bz = cz + sz;
+        boolean tile = m.ramp[i] == null;
+        // A slope takes the whole tile where that is level, and a single block where it is not.
+        int w = (tile ? cx : bx) - 1, e = tile ? cx + 2 : bx + 1, n = (tile ? cz : bz) - 1, s = tile ? cz + 2 : bz + 1;
+        int[][] around = {{e, bz}, {w, bz}, {bx, n}, {bx, s}, {e, n}, {w, n}, {e, s}, {w, s}};
+        for (int k = 0; k < 8; k++) if (surface(m, i, around[k][0], around[k][1]) == own + 1) high |= 1 << k;
+        return high == 0 ? 0 : Slope.of(tile, sx, sz, high);
+    }
+    /** Where the ground beside a tile is one higher, it slopes up to it, and tall grass goes up with it. */
     private void slope(String[] c, GameMap m, int x, int z, int sx, int sz) {
         int i = m.index(x, z), top = GROUND + m.height(i, sx, sz);
-        if (!m.walkable(x, z) || m.kind[i] == GameMap.Kind.LEDGE || m.kind[i] == GameMap.Kind.SHALLOW || m.under[i] >= 0 || c[top] == null || c[top + 1] != null || c[top + 2] != null) return;
-        int bx = (m.worldX + x) * 2 + sx, bz = (m.worldZ + z) * 2 + sz, own = m.height(i, sx, sz), way = -1;
-        for (int d : new int[] {2, 3, 0, 1}) if (way < 0 && surface(m, i, bx + (d == 0 ? 1 : d == 1 ? -1 : 0), bz + (d == 3 ? 1 : d == 2 ? -1 : 0)) == own + 1) way = d;
-        if (way < 0) return;
-        int up = way;
-        String look = art.block(Art.Family.OVER, Stairs.slope(Pixels.quarter(m.floor(m.id[i]), sx, sz), up));
+        if (!m.walkable(x, z) || m.kind[i] == GameMap.Kind.LEDGE || m.kind[i] == GameMap.Kind.SHALLOW || m.under[i] >= 0 || c[top] == null) return;
+        boolean grass = m.kind[i] == GameMap.Kind.GRASS || m.kind[i] == GameMap.Kind.LONG_GRASS;
+        if (!grass && c[top + 1] != null || c[top + 2] != null) return;
+        int form = form(m, x, z, sx, sz);
+        int[] blades = null;
+        if (grass) {
+            boolean any = false;
+            for (int q = 0; q < 4; q++) any |= form(m, x, z, q >> 1, q & 1) != 0;
+            if (!any) return;
+            blades = m.blades(m.id[i]);
+            int n = Pixels.solid(blades);
+            if (n < 8 || n > 230) blades = null;
+        }
+        if (form == 0 && blades == null) return;
+        String look = art.block(Art.Family.OVER, Slope.look(form, Pixels.quarter(m.floor(grass && blades != null ? m.plain() : m.id[i]), sx, sz), blades, sx, sz));
         if (look == null) return;
-        c[top + 1] = "hoenncraft:slope[way=" + way + "]";
+        c[top + 1] = form == 0 ? null : "hoenncraft:slope[form=" + form + "]";
         c[top + 2] = look;
     }
 
@@ -480,8 +511,14 @@ public final class World {
     private void bridge(String[] c, GameMap m, int i, int sx, int sz, int top) {
         int low = GROUND + m.under[i];
         for (int y = low; y < top; y++) c[y] = null;
-        foundation(c, low);
-        c[low] = ground(m, m.underTile[i], sx, sz);
+        if (m.pier[i]) {
+            sea(c, m, m.underTile[i], m.worldX + i % m.width, m.worldZ + i / m.width, sx, sz);
+            // Posts at the sides of the pier.
+            if (m.post(i, sx, sz)) for (int y = top - 1; y > FLOOR && (y >= GROUND || "water".equals(c[y])); y--) c[y] = "dark_oak_fence[waterlogged=" + (y <= GROUND) + "]";
+        } else {
+            foundation(c, low);
+            c[low] = ground(m, m.underTile[i], sx, sz);
+        }
         c[top] = "hoenncraft:deck";
         if (sx == 0 && sz == 0) Stairs.deck(m.picture(m.id[i])).forEach((spot, piece) -> c[top - 1] = art.block(Art.Family.OVER, piece));
     }

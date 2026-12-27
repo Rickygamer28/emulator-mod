@@ -113,15 +113,4 @@ final class Stairs extends Thing {
         s.emit("east", 16, 16, 15, 16, 0, 16, 0, 0, 0, new int[] {15, 0, 16, 16}, px);
         return s.finish();
     }
-    /** Two low steps in one block, in the picture of the ground; they hang from the block above. Ways up: 0 east, 1 west, 2 north, 3 south. */
-    static Piece slope(int[] px, int way) {
-        int x0 = way == 0 ? 8 : 0, x1 = way == 1 ? 8 : 16, z0 = way == 3 ? 8 : 0, z1 = way == 2 ? 8 : 16;
-        return new Piece(step(0, 16, -16, -8, 0, 16) + "," + step(x0, x1, -8, 0, z0, z1), List.of(px));
-    }
-    private static String step(int x0, int x1, int y0, int y1, int z0, int z1) {
-        int v0 = y0 == -16 ? 8 : 0, v1 = v0 + 8;
-        return "{\"from\":[" + x0 + "," + y0 + "," + z0 + "],\"to\":[" + x1 + "," + y1 + "," + z1 + "],\"faces\":{" + face("up", x0, z0, x1, z1) + "," + face("south", x0, v0, x1, v1) + ","
-            + face("north", 16 - x1, v0, 16 - x0, v1) + "," + face("west", z0, v0, z1, v1) + "," + face("east", 16 - z1, v0, 16 - z0, v1) + "}}";
-    }
-    private static String face(String name, int u0, int v0, int u1, int v1) { return "\"" + name + "\":{\"uv\":[" + u0 + "," + v0 + "," + u1 + "," + v1 + "],\"texture\":\"#t0\"}"; }
 }

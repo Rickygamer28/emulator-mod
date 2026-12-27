@@ -122,7 +122,9 @@ final class Specials {
             case 425 -> { return 0; }
             case 433, 487 -> { return 0; }
             case 470, 508 -> { script.sleep(40); }
-            case 471, 472 -> script.sleep(5);
+            case 471 -> script.sleep(5);
+            // The scientist waits until you pick the PokeNav in the menu. Here that has already happened.
+            case 472 -> result(3);
             case 473 -> { return 0; }
             case 488 -> { return 0; }
             case 489, 496 -> { }

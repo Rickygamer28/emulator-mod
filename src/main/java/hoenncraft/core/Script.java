@@ -19,6 +19,7 @@ public final class Script {
 
     private enum Wait { NOTHING, ANSWER, TEXT, STEPS, TIME }
 
+    private final World world;
     private final Rom rom;
     private final Book book;
     private final Story story;
@@ -37,6 +38,7 @@ public final class Script {
 
     /** @param person who was spoken to, or 0 */
     public Script(World world, Story story, Stage stage, int start, int person) {
+        this.world = world;
         this.book = world.book;
         this.rom = book.rom;
         this.story = story;
@@ -113,6 +115,8 @@ public final class Script {
     private int target(int pointer) { int o = offset(pointer); return o > 0 && rom.inside(o) ? o : -1; }
     private void jump(int to) { if (to < 0) ended = true; else at = to; }
 
+    /** Where the script is in the file, for the self-test. */
+    int place() { return at; }
     /** For the self-test: just the first command. */
     void one() { step(); }
     private void step() {
@@ -169,6 +173,7 @@ public final class Script {
             case 0x40 -> story.dive = new int[] {a[0], a[1], a[2], coordinate(a[3]), coordinate(a[4])};
             case 0x41 -> story.hole = new int[] {a[0], a[1], a[2], coordinate(a[3]), coordinate(a[4])};
             case 0xA6 -> story.footsteps = a[0];
+            case 0xA7 -> { if (story.place >= 0) for (int[] c : world.variant(world.map(story.place >> 8, story.place & 255), value(a[0]))) stage.tile(c[0], c[1], c[2], c[3] == 1); }
             case 0x42 -> { set(a[0], stage.playerX()); set(a[1], stage.playerZ()); }
             case 0x43 -> result(stage.partySize());
             case 0x44 -> result(stage.give(value(a[0]), value(a[1])) ? 1 : 0);

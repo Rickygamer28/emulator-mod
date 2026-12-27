@@ -2,6 +2,7 @@ package hoenncraft.core;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -31,6 +32,11 @@ public final class GameMap {
     final int[] id, colour, behaviour;
     /** Ground height above the base level, in blocks. */
     final int[] height;
+    /** Stairs outside: the height of each of the four blocks of a cell, by x * 2 + z; null where the ground is level. */
+    final int[][] ramp;
+    /** Under a bridge: the height of the ground below it and what that looks like; -1 where there is no bridge. */
+    final int[] under, underTile;
+    int height(int i, int sx, int sz) { return ramp[i] == null ? height[i] : ramp[i][sx * 2 + sz]; }
     /** How many blocks a solid cell rises above its ground. */
     final int[] rise;
     final Kind[] borderKind = new Kind[4];
@@ -76,6 +82,10 @@ public final class GameMap {
         colour = new int[n];
         behaviour = new int[n];
         height = new int[n];
+        ramp = new int[n][];
+        under = new int[n];
+        underTile = new int[n];
+        Arrays.fill(under, -1);
         rise = new int[n];
         house = new House[n];
         thing = new Thing[n];
@@ -701,6 +711,22 @@ public final class GameMap {
         int b = behaviour(x, z);
         return underwater() ? walkable(x, z) && b != 25 && b != 42 : isOpenWater(x, z) && (b == 17 || b == 18 || b == 20);
     }
+    /** What a tile does that is not on this map yet. */
+    public boolean isWarpTile(int tile) { return Behaviour.isWarp(tiles.behaviour(primary, secondary, tile & 0x3FF)); }
+    /** The cells that are different in another version of this map: x, z, tile, and 1 when it blocks the way. */
+    java.util.List<int[]> variant(Rom rom, int other) {
+        java.util.List<int[]> out = new java.util.ArrayList<>();
+        if (other < 0 || rom.s32(other) != width || rom.s32(other + 4) != depth || rom.ptr(other + 16) != primary || rom.ptr(other + 20) != secondary) return out;
+        int grid = rom.ptr(other + 12);
+        for (int i = 0; grid > 0 && i < id.length; i++) {
+            int cell = rom.u16(grid + i * 2), tile = cell & 0x3FF;
+            boolean wall = (cell & 0x0C00) != 0;
+            // Water needs more than another tile, so what is land here stays land.
+            if (tile == 0x3FF || tile == id[i] && wall == blocked[i] || !wall && Behaviour.isWater(tiles.behaviour(primary, secondary, tile))) continue;
+            out.add(new int[] {i % width, i / width, tile, wall ? 1 : 0});
+        }
+        return out;
+    }
     /** The map below or above this one, or null. */
     public Link under() { for (Link l : links) if (l.direction() == (underwater() ? 6 : 5)) return l; return null; }
     public boolean isOpenWater(int x, int z) { int i = index(x, z); return i >= 0 && !blocked[i] && Behaviour.isWater(behaviour[i]); }
@@ -718,6 +744,7 @@ public final class GameMap {
     private static int level(int elevation) { return elevation <= 3 ? 0 : (elevation - 3) * 2; }
 
     private void computeHeights() {
+        java.util.List<int[]> steep = new java.util.ArrayList<>();
         if (inside()) return; // rooms have one floor; the numbers there only say what passes under what
         for (int z = 0; z < depth; z++) for (int x = 0; x < width; x++) {
             int i = z * width + x;
@@ -734,18 +761,53 @@ public final class GameMap {
                 height[i] = best;
             } else {
                 // Stairs and bridges carry no height of their own: use the ground they connect.
-                int lo = Integer.MAX_VALUE, hi = -1;
-                int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-                for (int[] d : dirs) for (int s = 1; s <= 24; s++) {
-                    int j = index(x + d[0] * s, z + d[1] * s);
+                int[] far = new int[4], found = {-1, -1, -1, -1}; // west, east, north, south
+                int lo = Integer.MAX_VALUE, hi = -1, lowest = -1;
+                for (int d = 0; d < 4; d++) for (int s = 1; s <= 24; s++) {
+                    int j = index(x + (d == 0 ? -s : d == 1 ? s : 0), z + (d == 2 ? -s : d == 3 ? s : 0));
                     if (j < 0 || blocked[j] || kind[j] == Kind.WATER) break;
                     if (elevation[j] == 0 || elevation[j] == 15) continue;
-                    lo = Math.min(lo, level(elevation[j]));
-                    hi = Math.max(hi, level(elevation[j]));
+                    found[d] = level(elevation[j]);
+                    far[d] = s;
+                    if (found[d] < lo) { lo = found[d]; lowest = j; }
+                    hi = Math.max(hi, found[d]);
                     break;
                 }
                 height[i] = hi < 0 ? 0 : e == 15 ? hi : (lo + hi) / 2;
+                if (hi < 0 || lo == hi) continue;
+                // You walk both over and under a bridge.
+                if (e == 15) { if (hi - lo >= 2) { under[i] = lo; underTile[i] = id[lowest]; } continue; }
+                int from = found[2] >= 0 && found[3] >= 0 && found[2] != found[3] ? 2 : found[0] >= 0 && found[1] >= 0 && found[0] != found[1] ? 0 : -1;
+                if (from < 0) continue;
+                // Every block of the stairs is a step of its own.
+                int cells = far[from] + far[from + 1] - 1, start = (far[from] - 1) * 2, start0 = found[from], change = found[from + 1] - start0;
+                int first = start0 + Math.round(change * (start + 1F) / (cells * 2 + 1)), second = start0 + Math.round(change * (start + 2F) / (cells * 2 + 1));
+                ramp[i] = from == 2 ? new int[] {first, second, first, second} : new int[] {first, first, second, second};
+                height[i] = Math.max(first, second);
+                // Short and steep: the first steps are already on the ground at the bottom.
+                int more = Math.abs(change) - 1 - cells * 2;
+                if (more > 0) steep.add(new int[] {i, from, more, far[change > 0 ? from : from + 1], change, start, start0});
             }
+        }
+        for (int[] s : steep) {
+            boolean down = s[1] == 2; // north to south, or west to east
+            int i = s[0], one = down ? width : 1, side = s[4] > 0 ? -1 : 1;
+            int low = Math.min(s[6], s[6] + s[4]), foot = i + side * one * s[3];
+            // Count the steps from the bottom.
+            int steps = s[2];
+            for (int n = 0; n < steps; n++) {
+                int cell = foot + side * one * (n / 2), half = side < 0 ? 1 - n % 2 : n % 2;
+                if (cell < 0 || cell >= height.length || blocked[cell] || elevation[cell] == 0 || elevation[cell] == 15 || level(elevation[cell]) != low) break;
+                if (ramp[cell] == null) ramp[cell] = new int[] {low, low, low, low};
+                for (int q = 0; q < 2; q++) ramp[cell][down ? q * 2 + half : half * 2 + q] = Math.max(low, low + steps - n);
+                height[cell] = Math.max(height[cell], low + steps - n);
+            }
+            int total = Math.abs(s[4]), cells = (total - 1 - steps) / 2, at = s[5];
+            for (int half = 0; half < 2; half++) {
+                int fromLow = s[4] > 0 ? at + half : cells * 2 - 1 - at - half;
+                for (int q = 0; q < 2; q++) ramp[i][down ? q * 2 + half : half * 2 + q] = low + steps + 1 + fromLow;
+            }
+            height[i] = Math.max(ramp[i][0], ramp[i][3]);
         }
         // A doorway sits level with the ground in front of it.
         for (Warp w : warps) {

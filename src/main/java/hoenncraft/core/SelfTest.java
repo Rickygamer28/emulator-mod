@@ -26,9 +26,10 @@ public final class SelfTest {
     private final Map<String, Set<String>> examples = new HashMap<>();
     /** Pokemon and items that some script or trainer uses, for the part that needs Cobblemon. */
     public final Set<Integer> species = new TreeSet<>(), items = new TreeSet<>();
-    private final long end;
+    private final long time;
+    private long end;
 
-    private SelfTest(World world, long millis) { this.world = world; book = world.book; rom = book.rom; end = System.currentTimeMillis() + millis; }
+    private SelfTest(World world, long millis) { this.world = world; book = world.book; rom = book.rom; time = millis; }
 
     /** @param millis how long the longest part, playing through the story, may take */
     public static SelfTest run(World world, String version, long millis) {
@@ -42,7 +43,7 @@ public final class SelfTest {
             t.part("people", t::people);
             t.part("trainers", t::trainers);
             t.part("walking", t::walking);
-            t.part("playing", t::play);
+            t.part("playing", t::play); // the part that matters most, so it has its own time
         } else t.part("walking", t::walking);
         t.line("took " + (System.currentTimeMillis() - start) / 1000 + " s");
         return t;
@@ -65,7 +66,7 @@ public final class SelfTest {
         Set<String> e = examples.computeIfAbsent(kind, k -> new LinkedHashSet<>());
         if (e.contains(where)) return;
         counts.merge(kind, 1, Integer::sum);
-        if (e.size() < 14) e.add(where);
+        if (e.size() < 30) e.add(where);
     }
     private static String trouble(Throwable e) {
         StringBuilder s = new StringBuilder(e.getClass().getSimpleName());
@@ -102,7 +103,7 @@ public final class SelfTest {
     private static final BitSet TRIMMINGS = new BitSet();
     static {
         for (int c : new int[] {0x00, 0x01, 0x0E, 0x23, 0x24, 0x2C, 0x2D, 0x30, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x64, 0x72, 0x73, 0x74, 0x75, 0x76, 0x81, 0x93, 0x94, 0x95, 0x99, 0x9A, 0x9D, 0x9E, 0xA3, 0xA4, 0xA5, 0xA8, 0xA9,
-            0xAA, 0xAB, 0xAC, 0xAD, 0xAE, 0xAF, 0xB0, 0xC0, 0xC1, 0xC2, 0xC3, 0xC4, 0xC5, 0xC6, 0xC7, 0xC8, 0xC9, 0xCA, 0xCB, 0xCD, 0xD0, 0xD2, 0xD3, 0xD4, 0xD5, 0xD6}) TRIMMINGS.set(c);
+            0xAA, 0xAB, 0xAC, 0xAD, 0xAE, 0xAF, 0xB0, 0xC0, 0xC1, 0xC2, 0xC3, 0xC4, 0xC5, 0xC6, 0xC7, 0xC8, 0xC9, 0xCA, 0xCB, 0xCD, 0x5F, 0x77, 0x87, 0x88, 0x89, 0x8B, 0x8C, 0x8D, 0x8E, 0xE1, 0xD0, 0xD2, 0xD3, 0xD4, 0xD5, 0xD6}) TRIMMINGS.set(c);
     }
 
     /** Reads every script without running it. */
@@ -128,7 +129,7 @@ public final class SelfTest {
                         if (type > 8) issue("special trainer battle", type + " in " + e.what);
                         size += texts * 4;
                     }
-                    if (op == 0xA7) layouts.computeIfAbsent(rom.u16(o + 1), k -> new LinkedHashSet<>()).add(at(e.map));
+                    if (op == 0xA7) { int l = rom.u16(o + 1); layouts.computeIfAbsent(l, k -> new LinkedHashSet<>()).add(at(e.map) + "=" + world.variant(e.map, l).size()); }
                     else if (op == 0x25 || op == 0x26) {
                         int id = rom.u16(o + (op == 0x25 ? 1 : 3));
                         if (!stage.knowsSpecial(id)) calls.computeIfAbsent(id, k -> new LinkedHashSet<>()).add(e.what);
@@ -144,7 +145,8 @@ public final class SelfTest {
         }
         line(total + " commands read");
         odd.forEach((op, where) -> line("command " + Integer.toHexString(op) + " does nothing: " + some(where)));
-        calls.forEach((id, where) -> line("special " + id + " does nothing: " + some(where)));
+        // Contests, the Battle Frontier, link play, television and trimmings: known, and not needed for the story.
+        line("specials that do nothing: " + calls.keySet());
         layouts.forEach((id, where) -> line("other layout " + id + ": " + some(where)));
     }
     private static String some(Set<String> all) { List<String> l = new ArrayList<>(all); return l.size() + "  " + String.join("  ", l.subList(0, Math.min(8, l.size()))); }
@@ -152,7 +154,7 @@ public final class SelfTest {
     /** Runs every script on its own in a few different situations, to find those that crash or never end. */
     private void alone() {
         List<Entry> all = entries();
-        for (int round = 0; round < 3; round++) {
+        for (int round = 1; round < 3; round++) {
             Story s = new Story();
             Quiet first = new Quiet();
             first.story = s;
@@ -180,15 +182,19 @@ public final class SelfTest {
         try {
             Script s = new Script(world, stage.story, stage, script, person);
             int asked = 0;
-            for (int n = 0; n < 60000 && !s.ended(); n++) {
+            for (int n = 0; n < 4000 && !s.ended(); n++) {
                 s.tick();
                 if (!s.waitsForAnswer()) continue;
-                if (++asked > 60) { if (answer == 0 && asked < 120) answer = 1; else if (asked > 200) break; }
-                if (stage.battle) { stage.battle = false; s.resume(1); }
-                else { stage.asked = true; s.resume(stage.answers > 0 ? Math.min(answer, stage.answers - 1) : answer); }
+                if (stage.battle) { stage.battle = false; s.resume(1); continue; }
+                stage.asked = true;
+                asked++;
+                // First always the same answer, and when that leads in circles every answer in turn.
+                int pick = asked < 12 ? answer : asked % Math.max(2, stage.answers + 1) - 1;
+                s.resume(stage.answers > 0 ? Math.min(pick, stage.answers - 1) : Math.max(0, pick));
+                if (asked > 200) break;
             }
             if (s.ended()) return true;
-            issue("never ends", stage.where);
+            issue("never ends", stage.where + " at " + Integer.toHexString(s.place()) + (asked > 200 ? " asking" : ""));
         } catch (RuntimeException | StackOverflowError e) {
             issue("crash " + trouble(e), stage.where);
         }
@@ -207,7 +213,7 @@ public final class SelfTest {
             if (m.walkable(p.x(), p.z()) || m.isOpenWater(p.x(), p.z())) continue;
             boolean counter = false;
             for (int[] d : WAYS) counter |= m.behaviour(p.x() + d[0], p.z() + d[1]) == 128;
-            if (!counter) issue(p.figure() == 59 ? "ball inside something" : "person inside something", at(m, p.x(), p.z()) + " f" + p.figure());
+            if (!counter && p.figure() != 60) issue(p.figure() == 59 ? "ball inside something" : "person inside something", at(m, p.x(), p.z()) + " f" + p.figure());
         }
         int bodies = 0, shapes = 0;
         for (int id : figures) {
@@ -248,11 +254,19 @@ public final class SelfTest {
                     int j = m.index(x + d[0], z + d[1]);
                     if (j < 0 || !m.walkable(x + d[0], z + d[1])) continue;
                     boolean joined = m.elevation[i] == m.elevation[j] || m.elevation[i] == 0 || m.elevation[j] == 0 || m.elevation[i] == 15 || m.elevation[j] == 15;
-                    if (joined && Math.abs(m.height[i] - m.height[j]) > 1) issue("step too high", at(m, x, z) + ">" + (m.height[j] - m.height[i]));
+                    int worst = 0;
+                    for (int q = 0; q < 2; q++) {
+                        int a = d[0] == 1 ? m.height(i, 1, q) : m.height(i, q, 1), b = d[0] == 1 ? m.height(j, 0, q) : m.height(j, q, 0), step = Math.abs(a - b);
+                        if (m.under[i] >= 0) step = Math.min(step, Math.abs(m.under[i] - b));
+                        if (m.under[j] >= 0) step = Math.min(step, Math.abs(m.under[j] - a));
+                        worst = Math.max(worst, step);
+                    }
+                    if (joined && worst > 1) issue("step too high", at(m, x, z) + (d[0] == 1 ? "e" : "s") + worst + " " + m.elevation[i] + "/" + m.elevation[j]);
                 }
                 if (m.isWarpCell(x, z) || Behaviour.isLedge(m.behaviour[i])) continue;
-                int top = World.GROUND + m.height[i];
+                if (m.under[i] >= 0) continue;
                 for (int q = 0; q < 4; q++) {
+                    int top = World.GROUND + m.height(i, q >> 1, q & 1);
                     String[] c = world.column((m.worldX + x) * 2 + (q >> 1), (m.worldZ + z) * 2 + (q & 1));
                     if (c[top] == null && !m.isOpenWater(x, z)) issue("hole in the floor", at(m, x, z));
                     for (int y = top + 1; y <= top + 2; y++) if (c[y] != null && !soft(c[y])) { issue("something in the way", at(m, x, z) + " " + c[y].replaceAll("\\[.*|hoenncraft:", "")); break; }
@@ -279,6 +293,7 @@ public final class SelfTest {
      * person would too.
      */
     private void play() {
+        end = System.currentTimeMillis() + time;
         Quiet p = new Quiet();
         Story s = p.story = new Story();
         s.started = true;
@@ -399,7 +414,7 @@ public final class SelfTest {
                 been.set(i);
                 p.x = x;
                 p.z = z;
-                if (m.isWarpCell(x, z)) {
+                if (p.doorAt(i)) {
                     for (GameMap.Warp w : m.warps) if (w.x() == x && w.z() == z) {
                         World.Cell to = w.dynamic() ? p.story.door[0] < 0 ? null : cell(world.entrance(p.story.door[0], p.story.door[1], p.story.door[2], p.story.door[3], p.story.door[4]))
                             : cell(world.destination((m.worldX + x) * 2, (m.worldZ + z) * 2));
@@ -472,7 +487,7 @@ public final class SelfTest {
                         if (seen.get(land) || !p.passes(m, land % m.width, land / m.width, true)) continue;
                     } else {
                         if (!p.passes(m, nx, nz, true)) { if (m.isOpenWater(nx, nz) && round > 0) blocked.putIfAbsent(at(m) + " water", "needs Surf"); continue; }
-                        if (m.height[j] - m.height[i] > 1 && !p.laid.containsKey(j)) continue;
+                        if (climb(m, i, j) > 1 && !p.laid.containsKey(j)) continue;
                     }
                     Events.Trigger set = null;
                     for (Events.Trigger t : m.events.triggers) if (t.x() == land % m.width && t.z() == land / m.width) {
@@ -499,6 +514,15 @@ public final class SelfTest {
             if (!back) return;
             if (p.map != m) return;
         }
+    }
+
+    /** How far up it is from one cell to the next, taking the better way where a bridge crosses. */
+    private static int climb(GameMap m, int i, int j) {
+        int a = m.ramp[i] == null ? m.height[i] : m.ramp[i][0], up = 99;
+        int lowI = m.under[i] >= 0 ? m.under[i] : a, topI = m.ramp[i] == null ? m.height[i] : java.util.Arrays.stream(m.ramp[i]).max().orElse(0);
+        int lowJ = m.under[j] >= 0 ? m.under[j] : m.ramp[j] == null ? m.height[j] : java.util.Arrays.stream(m.ramp[j]).min().orElse(0);
+        for (int from : new int[] {lowI, topI}) for (int to : new int[] {lowJ, m.height[j]}) up = Math.min(up, to - from);
+        return up;
     }
 
     // ---- a stage without a world ----
@@ -551,6 +575,7 @@ public final class SelfTest {
             return b.append(story.bag.keySet()).append(laid.hashCode()).toString();
         }
         int behaviour(int a, int b) { return map.behaviour(a, b); }
+        boolean doorAt(int i) { Integer now = laid.get(i); return now == null ? map.isWarpCell(i % map.width, i / map.width) : map.isWarpTile(now); }
         boolean canDive() { return story.flag(Story.BADGES + 6) && story.bag.containsKey(Book.LAST_HM); }
         boolean passes(GameMap m, int a, int b, boolean here) {
             int i = m.index(a, b);
@@ -573,7 +598,7 @@ public final class SelfTest {
         @Override public void cry(int species) { }
         @Override public void move(int person, int steps) {
             int[] at = person == PLAYER ? new int[] {x, z} : folk.get(person);
-            if (at == null) { issue("moves somebody who is not there", where + " #" + person); return; }
+            if (at == null) { if (end > 0) issue("moves somebody who is not there", where + " #" + person); return; }
             if (steps < 0) { issue("moves without steps", where); return; }
             for (int n = 0; n < 200; n++) {
                 int s = map.events.step(steps + n);

@@ -100,4 +100,16 @@ final class Stairs extends Thing {
         s.emit("north", 0, 16, 16, 24, 15, 15, 0, 0, 1, new int[] {16, 8, 0, 16}, px);
         return s.finish();
     }
+    /** The deck of a bridge, seen from every side. */
+    static Map<Spot, Piece> deck(int[] px) {
+        Stairs s = new Stairs(px, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF);
+        s.begin();
+        s.emit("up", 0, 16, 16, 16, 0, 16, 0, 0, 0, new int[] {0, 0, 16, 16}, px);
+        s.emit("down", 0, 16, 15, 15, 0, 16, 0, 0, 0, new int[] {0, 0, 16, 16}, px);
+        s.emit("south", 0, 16, 15, 16, 16, 16, 0, 0, 0, new int[] {0, 15, 16, 16}, px);
+        s.emit("north", 0, 16, 15, 16, 0, 0, 0, 0, 0, new int[] {0, 0, 16, 1}, px);
+        s.emit("west", 0, 0, 15, 16, 0, 16, 0, 0, 0, new int[] {0, 0, 1, 16}, px);
+        s.emit("east", 16, 16, 15, 16, 0, 16, 0, 0, 0, new int[] {15, 0, 16, 16}, px);
+        return s.finish();
+    }
 }

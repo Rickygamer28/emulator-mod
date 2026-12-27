@@ -953,6 +953,12 @@ public final class Adventure implements Stage {
         for (int q = 0; q < 4; q++) column(m, x, z, q, world.replaced(m, x, z, id, solid, q >> 1, q & 1));
         CHANGED.computeIfAbsent(m.key(), k -> new HashSet<>()).add((long) x << 32 | z);
     }
+    /** Is there a door here right now? Scripts can open new ones. */
+    public boolean doorAt(int blockX, int blockZ) {
+        World.Cell c = world.cell(blockX, blockZ);
+        Integer now = c == null || c.map().key() != story.place ? null : laid.get(key(c.x(), c.z()));
+        return now == null ? world.isWarp(blockX, blockZ) : c.map().isWarpTile(now) && world.destination(blockX, blockZ) != null;
+    }
     @Override public int tileAt(int x, int z) {
         GameMap m = map();
         return m == null ? 0 : laid.getOrDefault(key(x, z), m.tile(x, z)) & 0x3FF;

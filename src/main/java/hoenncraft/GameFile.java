@@ -64,7 +64,7 @@ public final class GameFile {
         String version = ModList.get().getModContainerById(HoennCraft.ID).map(c -> c.getModInfo().getVersion().toString()).orElse("?");
         try {
             if (Files.exists(report()) && Files.readString(report()).startsWith("HoennCraft " + version + " ")) return;
-            SelfTest test = SelfTest.run(loaded, version, 90_000);
+            SelfTest test = SelfTest.run(loaded, version, 240_000);
             Files.writeString(report(), test.text());
             HoennCraft.LOG.info("Self-test written to {}", report());
             tested = test;

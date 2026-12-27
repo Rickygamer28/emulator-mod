@@ -92,6 +92,7 @@ public final class World {
     public String summary() {
         return finder.things.size() + " different objects, " + houses.size() + " buildings, " + blockedTiles.size() + " tree and rock tiles"
             + (finder.failed.isEmpty() ? "" : ", left flat: " + finder.failed)
+            + ", ground " + art.used(Art.Family.GROUND) + ", over " + art.used(Art.Family.OVER) + ", refused " + art.refused()
             + (troubles == 0 ? "" : ", " + troubles + " plain spots, first: " + trouble);
     }
 
@@ -179,7 +180,7 @@ public final class World {
             int lx = x - m.worldX, lz = z - m.worldZ, i = m.index(lx, lz);
             if (m.house[i] != null) house(c, m, lx, lz, sx, sz, i);
             else if (touchDoor(x, z)) opening(c, m, lx, lz, sx, sz, i);
-            else build(c, m, x, z, sx, sz, m.kind[i], m.id[i], m.height[i], m.rise[i]);
+            else build(c, m, x, z, sx, sz, m.kind[i], m.id[i], m.height(i, sx, sz), m.rise[i]);
         } else if (x < INTERIORS_X - 5000) {
             GameMap n = nearest(x, z);
             int i = border(n, x, z);
@@ -284,6 +285,8 @@ public final class World {
                 }
             }
             default -> {
+                int here = m.index(lx, lz);
+                if (here >= 0 && m.under[here] >= 0) { bridge(c, m, here, sx, sz, top); return; }
                 if (m.index(lx, lz) >= 0 && m.raised[m.index(lx, lz)]) c[top] = cleared(m, lx, lz, sx, sz);
                 else c[top] = ground(m, m.index(lx, lz) >= 0 && m.bare[m.index(lx, lz)] ? m.plain() : id, sx, sz);
                 if (m.index(lx, lz) < 0) return;
@@ -304,6 +307,16 @@ public final class World {
                 }
             }
         }
+    }
+
+    /** A thin deck with room to walk underneath. */
+    private void bridge(String[] c, GameMap m, int i, int sx, int sz, int top) {
+        int low = GROUND + m.under[i];
+        for (int y = low; y < top; y++) c[y] = null;
+        foundation(c, low);
+        c[low] = ground(m, m.underTile[i], sx, sz);
+        c[top] = "hoenncraft:deck";
+        if (sx == 0 && sz == 0) Stairs.deck(m.picture(m.id[i])).forEach((spot, piece) -> c[top - 1] = art.block(Art.Family.OVER, piece));
     }
 
     /** Real steps through the opening of a wall. Going down, they need a hole in the floor. */
@@ -570,11 +583,18 @@ public final class World {
         return stand(m, bx, bz);
     }
 
-    public boolean isWarp(int blockX, int blockZ) { return warpAt(blockX >> 1, blockZ >> 1) != null; }
+    /** The other versions of a map that scripts can switch to, by the game's own number. */
+    private static final int LAYOUTS = 0x481DD4;
+    java.util.List<int[]> variant(GameMap m, int number) { return m == null || !book.complete || number <= 0 || number > 441 ? java.util.List.of() : m.variant(book.rom, book.rom.ptr(LAYOUTS + (number - 1) * 4)); }
+
+    public boolean isWarp(int blockX, int blockZ) {
+        GameMap m = at(blockX >> 1, blockZ >> 1);
+        return m != null && m.isWarpCell((blockX >> 1) - m.worldX, (blockZ >> 1) - m.worldZ) && warpAt(blockX >> 1, blockZ >> 1) != null;
+    }
 
     private GameMap.Warp warpAt(int x, int z) {
         GameMap m = at(x, z);
-        if (m == null || !m.isWarpCell(x - m.worldX, z - m.worldZ)) return null;
+        if (m == null) return null;
         for (GameMap.Warp w : m.warps) if (w.x() == x - m.worldX && w.z() == z - m.worldZ) return w;
         return null;
     }

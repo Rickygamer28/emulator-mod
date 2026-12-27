@@ -76,6 +76,7 @@ public final class HoennCraft {
         for (Art.Family family : Art.Family.values())
             for (int i = 0; i < family.blocks; i++) BLOCKS.register(family.id(i), () -> new TileBlock(family));
         BLOCKS.register("ledge", LedgeBlock::new);
+        BLOCKS.register("deck", DeckBlock::new);
         BLOCKS.register(modBus);
         ENTITIES.register(modBus);
         modBus.addListener(Net::register);
@@ -181,7 +182,7 @@ public final class HoennCraft {
         // Pushing against a door: the game's doors open when you walk north into them.
         boolean north = Math.abs(Mth.wrapDegrees(player.getYRot() - 180)) < 60;
         if (north && player.getZ() - z < 0.32 && world.isTouchDoor(x, z - 1)) z--;
-        if (!world.isWarp(x, z) || player.getY() > World.GROUND + 30) {
+        if (!adventure.doorAt(x, z) || player.getY() > World.GROUND + 30) {
             data.remove(WAITING);
             return;
         }

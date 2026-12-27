@@ -35,6 +35,7 @@ final class Crawler {
                     if (op == 0x06 || op == 0x07) todo.add(rom.ptr(at + 2));
                     if (op == 0x5C) { int type = rom.u8(at + 1), texts = Script.texts(type); if (type == 1 || type == 2 || type == 6 || type == 8) todo.add(rom.ptr(at + 6 + texts * 4 - 4)); size += texts * 4; }
                     if (op == 0xA2 && rom.u16(at + 5) < 0x400) found.add(rom.u16(at + 5) * 2 + (rom.u16(at + 7) != 0 ? 1 : 0));
+                    if (op == 0xA7) for (int[] c : world.variant(m, rom.u16(at + 1))) found.add(c[2] * 2 + c[3]);
                     if (op == 0x02 || op == 0x03 || op == 0x05 || op == 0x08) break;
                     at += size;
                 }

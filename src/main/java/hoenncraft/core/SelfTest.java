@@ -193,7 +193,7 @@ public final class SelfTest {
                 s.resume(stage.answers > 0 ? Math.min(pick, stage.answers - 1) : Math.max(0, pick));
                 if (asked > 200) break;
             }
-            if (stage.crossed && stage.gone == null) stage.gone = new Door(stage.map, stage.x, stage.z, false);
+            if (stage.crossed && stage.gone == null && stage.map.index(stage.x, stage.z) >= 0) stage.gone = new Door(stage.map, stage.x, stage.z, false);
             stage.crossed = false;
             if (s.ended()) return true;
             issue("never ends", stage.where + " at " + Integer.toHexString(s.place()) + (asked > 200 ? " asking" : ""));
@@ -326,7 +326,7 @@ public final class SelfTest {
                 note(s, facts);
                 ever.computeIfAbsent(d.map.key(), k -> new BitSet()).or(been);
             }
-            for (var e : now.entrySet()) facts.add(e.getKey() + "#" + ever.get(e.getKey()).cardinality());
+            for (var e : now.entrySet()) facts.add(e.getKey() + "#" + ever.getOrDefault(e.getKey(), e.getValue()).cardinality());
             if (s.badges() != badges || round == 0) { badges = s.badges(); line("round " + round + ": badges " + badgeList(s) + ", maps " + ever.size()); }
             idle = facts.size() == before ? idle + 1 : 0;
         }

@@ -87,7 +87,8 @@ final class ActorRenderer extends EntityRenderer<Actor> {
         if (ball == null) ball = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("cobblemon", "poke_ball")));
         if (ball.isEmpty()) return false;
         pose.pushPose();
-        pose.scale(2, 2, 2);
+        pose.translate(0, 0.28, 0);
+        pose.scale(2.2F, 2.2F, 2.2F);
         Minecraft.getInstance().getItemRenderer().renderStatic(ball, ItemDisplayContext.GROUND, light, OverlayTexture.NO_OVERLAY, pose, buffers, actor.level(), actor.getId());
         pose.popPose();
         return true;

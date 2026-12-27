@@ -58,6 +58,9 @@ final class StoryRun {
                 mc.setScreen(null);
             }
             if (part >= 0) HoennCraft.LOG.info("STORY camera is {}", mc.getCameraEntity() == null ? "none" : mc.getCameraEntity().getType());
+            if (part == PARTS.length - 1) try {
+                for (String line : java.nio.file.Files.readAllLines(hoenncraft.GameFile.report())) HoennCraft.LOG.info("REPORT {}", line);
+            } catch (java.io.IOException e) { HoennCraft.LOG.warn("REPORT missing", e); }
             ticks = 0;
             if (++part >= PARTS.length) return true;
             Part p = PARTS[part];

@@ -165,7 +165,7 @@ public final class Figure {
     /** How high it stands, in the same units as the quads. */
     public float tall;
 
-    private static boolean ink(int c) { return (c & 0xFF) < 48 && (c >> 8 & 0xFF) < 48 && (c >> 16 & 0xFF) < 48; }
+    private static boolean ink(int c) { return (c & 0xFF) < 56 && (c >> 8 & 0xFF) < 40 && (c >> 16 & 0xFF) < 40; }
     private static boolean skin(int c) { int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255; return c != 0 && r > 150 && r > g + 14 && g > b + 8 && r - b > 40 && g * 10 > r * 5 && b * 10 > r * 4; }
 
     /** A rectangle cut out of a picture, with the drawn outlines and the empty corners painted over. */

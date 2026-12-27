@@ -199,9 +199,20 @@ final class CobblemonMons implements Mons {
     @Override public boolean fightWild(ServerPlayer p, int number, int level, IntConsumer end) {
         if (fighting(p)) return false;
         Vec3 look = Vec3.directionFromRotation(0, p.getYRot()).scale(4);
-        PokemonEntity e = (PokemonEntity) spawn(p.serverLevel(), p.getX() + look.x, p.getY(), p.getZ() + look.z, number, level);
+        PokemonEntity e = (PokemonEntity) spawn(p.serverLevel(), p.getX() + look.x, ground(p, p.getX() + look.x, p.getZ() + look.z), p.getZ() + look.z, number, level);
         if (e == null) return false;
         return start(BattleFormat.Companion.getGEN_9_SINGLES(), side(p), new PokemonBattleActor(e.getPokemon().getUuid(), ready(e.getPokemon()), -1F, new RandomBattleAI()), end, e);
+    }
+    /** The ground a few steps away, which may be a little higher or lower than here. */
+    private static double ground(ServerPlayer p, double x, double z) {
+        double y = p.getY();
+        for (int i = 0; i < 6 && !free(p, x, y, z); i++) y += 0.5;
+        if (!free(p, x, y, z)) return p.getY();
+        for (int i = 0; i < 8 && y == Math.max(y, p.getY() - 3) && free(p, x, y - 0.5, z); i++) y -= 0.5;
+        return y;
+    }
+    private static boolean free(ServerPlayer p, double x, double y, double z) {
+        return p.serverLevel().noCollision(new net.minecraft.world.phys.AABB(x - 0.3, y, z - 0.3, x + 0.3, y + 1, z + 0.3));
     }
     @Override public boolean fighting(ServerPlayer p) { return BattleRegistry.getBattleByParticipatingPlayer(p) != null; }
 

@@ -844,7 +844,18 @@ public final class World {
     public Spot spot(GameMap m, int x, int z) {
         int i = m.index(Math.max(0, Math.min(m.width - 1, x)), Math.max(0, Math.min(m.depth - 1, z)));
         boolean wet = m.isOpenWater(x, z);
-        return new Spot((m.worldX + x) * 2 + 1, GROUND + (wet ? 0 : 1) + m.height[i], (m.worldZ + z) * 2 + 1);
+        return new Spot((m.worldX + x) * 2 + 1, GROUND + (wet ? 0 : 1) + m.height[i] + (wet ? 0 : climb(m, x, z)), (m.worldZ + z) * 2 + 1);
+    }
+    /** How far up a slope you are in the middle of a cell, in blocks. */
+    private double climb(GameMap m, int x, int z) {
+        int i = m.index(x, z), most = 0;
+        if (i < 0 || m.inside() || m.house[i] != null || !m.walkable(x, z) || m.ramp[i] != null || m.kind[i] == GameMap.Kind.LEDGE || m.kind[i] == GameMap.Kind.SHALLOW || m.under[i] >= 0 || m.thing[i] != null) return 0;
+        for (int q = 0; q < 4; q++) {
+            int sx = q >> 1, sz = q & 1;
+            int[] h = Slope.FORMS.get(form(m, x, z, sx, sz));
+            for (int k = 0; k < 4; k++) most = Math.max(most, h[(sz == 0 ? 6 + (k >> 1) : k >> 1) * 8 + (sx == 0 ? 6 + (k & 1) : k & 1)]);
+        }
+        return most / 16.0;
     }
     /** Where a script sends someone: through a numbered door, to a cell, or just somewhere on the map. */
     public Spot entrance(int group, int num, int door, int x, int z) {

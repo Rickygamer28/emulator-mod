@@ -81,7 +81,7 @@ public final class HoennCraft {
         modBus.addListener((EntityAttributeCreationEvent e) -> e.put(ACTOR.get(), Mob.createMobAttributes().build()));
         NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedOutEvent e) -> { if (e.getEntity() instanceof ServerPlayer p) Adventure.forget(p); });
         NeoForge.EVENT_BUS.addListener((ServerStoppedEvent e) -> Adventure.clear());
-        NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post e) -> Adventure.serverTick());
+        NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post e) -> { Adventure.serverTick(); if (e.getServer().getTickCount() % 100 == 0 && !e.getServer().getPlayerList().getPlayers().isEmpty()) Adventure.compare(e.getServer()); });
         NeoForge.EVENT_BUS.addListener(HoennCraft::commands);
         NeoForge.EVENT_BUS.addListener(HoennCraft::tick);
         NeoForge.EVENT_BUS.addListener(HoennCraft::login);

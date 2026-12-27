@@ -62,6 +62,10 @@ public final class Adventure implements Stage {
     private Story story;
     private final Map<Integer, Map<Integer, Someone>> folk = new HashMap<>();
     private final Map<Integer, int[]> moved = new HashMap<>();
+    /** Tiles that scripts have changed on this map since the player came in. */
+    private final Map<Long, Integer> laid = new HashMap<>();
+    private boolean sneaking;
+    private int diveHint;
     private final Map<Integer, Integer> habits = new HashMap<>();
     /** Tiles changed by scripts, so a map can be put back in order. Shared, because the blocks are. */
     private static final Map<Integer, Set<Long>> CHANGED = new HashMap<>();
@@ -100,6 +104,27 @@ public final class Adventure implements Stage {
     public static void forget(ServerPlayer player) {
         Adventure a = ACTIVE.remove(player.getUUID());
         if (a != null) a.leave();
+    }
+    /** The last part of the self-test: does Cobblemon have every Pokemon and item that the story uses? */
+    public static void compare(net.minecraft.server.MinecraftServer server) {
+        var test = GameFile.takeTest();
+        World world = GameFile.world();
+        if (test == null || world == null) return;
+        StringBuilder out = new StringBuilder("\n== Cobblemon ==\n");
+        if (Mons.HERE == null) out.append("not installed\n");
+        else {
+            out.append(test.species.size()).append(" Pokemon used, unknown (national numbers):");
+            for (int s : test.species) if (!Mons.HERE.exists(world.book.dex(s))) out.append(' ').append(world.book.dex(s));
+            out.append("\n").append(test.items.size()).append(" items used, kept in the story's bag:");
+            for (int i : test.items) { Book.Item it = world.book.item(i); if (it.pocket() != 3 && it.pocket() != 5 && Goods.find(it) == null) out.append(' ').append(i); }
+            out.append('\n');
+        }
+        try {
+            java.nio.file.Files.writeString(GameFile.report(), out, java.nio.file.StandardOpenOption.APPEND);
+        } catch (java.io.IOException e) {
+            HoennCraft.LOG.warn("Could not finish the self-test report", e);
+        }
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) p.sendSystemMessage(Component.literal("HoennCraft checked the whole story. The report is in your pokemon folder: selftest.txt"));
     }
     public static void serverTick() { if (!ACTIVE.isEmpty() && Mons.HERE != null) Mons.HERE.tick(); }
     public static void clear() { ACTIVE.clear(); CHANGED.clear(); }
@@ -205,6 +230,13 @@ public final class Adventure implements Stage {
         if (cell.x() != lastX || cell.z() != lastZ) {
             lastX = cell.x();
             lastZ = cell.z();
+            if (story.footsteps == 4 && cell.map().behaviour(lastX, lastZ) == 38 && !laid.containsKey(key(lastX, lastZ))) {
+                // Thin ice cracks, and the stairs of the ice gym open once every piece has. Nobody falls through here.
+                story.var(ICE_STEPS, story.var(ICE_STEPS) + 1);
+                tile(lastX, lastZ, CRACKED_ICE, false);
+                player.playNotifySound(SoundEvents.GLASS_BREAK, SoundSource.BLOCKS, 0.4F, 1.4F);
+                return;
+            }
             for (Events.Trigger t : cell.map().events.triggers) if (t.x() == lastX && t.z() == lastZ) {
                 if (t.var() == 0) { new Script(world, story, this, t.script(), 0).runNow(); continue; }
                 if (story.var(t.var()) == t.value()) { start(t.script(), 0); return; }
@@ -214,6 +246,7 @@ public final class Adventure implements Stage {
         else if (clock % 3 == 0 && lookOut(cell)) return;
         for (Map<Integer, Someone> m : folk.values()) for (Someone s : m.values()) live(s);
         push(cell);
+        if (down(cell)) return;
         if (clock % 30 == 0) nature(cell);
         if (clock % 1200 == 0) save();
     }
@@ -288,6 +321,7 @@ public final class Adventure implements Stage {
         story.flag(Story.STRENGTH, false);
         moved.clear();
         habits.clear();
+        laid.clear();
         putBack(map);
         int last = story.var(Story.LAST_TALKED);
         quiet = true;
@@ -621,6 +655,32 @@ public final class Adventure implements Stage {
         s.goal = 1;
     }
 
+    private static final int ICE_STEPS = 0x4022, CRACKED_ICE = 0x20E, HM_DIVE = Book.FIRST_HM + 7, CRACKED_FLOOR = 210;
+    private static long key(int x, int z) { return (long) x << 32 | z; }
+    private boolean canDive() { return story.flag(Story.BADGES + 6) && (story.bag.containsKey(HM_DIVE) || Mons.HERE != null && Mons.HERE.knows(player, 291) < 6); }
+    /** Sneaking takes you down: under water where the sea is deep, back up from there, and through a cracked floor. */
+    private boolean down(World.Cell cell) {
+        boolean pressed = player.isShiftKeyDown() && !sneaking;
+        sneaking = player.isShiftKeyDown();
+        GameMap m = cell.map();
+        if (story.footsteps == 7 && story.hole != null && m.behaviour(cell.x(), cell.z()) == CRACKED_FLOOR) {
+            if (!pressed) { if (clock % 40 == 0) hint("The floor is cracked. Sneak to break through it."); return false; }
+            int[] h = story.hole;
+            warp(h[0], h[1], h[2], h[3] < 0 ? cell.x() : h[3], h[4] < 0 ? cell.z() : h[4]);
+            return true;
+        }
+        if (!m.divable(cell.x(), cell.z()) || !canDive()) return false;
+        GameMap.Link to = m.under();
+        if (to == null && story.dive == null && m.events.scripts[6] > 0) new Script(world, story, this, m.events.scripts[6], 0).runNow();
+        if (to == null && story.dive == null) return false;
+        if (!pressed) { if (clock % 40 == 0 && diveHint++ < 12) hint(m.underwater() ? "Sneak to come back up." : "The sea is deep here. Sneak to dive."); return false; }
+        diveHint = 0;
+        if (to != null) warp(to.group(), to.map(), 255, cell.x(), cell.z());
+        else warp(story.dive[0], story.dive[1], story.dive[2], story.dive[3], story.dive[4]);
+        return true;
+    }
+    private void hint(String text) { player.displayClientMessage(Component.literal(text), true); }
+
     private boolean canSurf() { return story.flag(Story.BADGES + 4) && (story.bag.containsKey(HM_SURF) || Mons.HERE != null && Mons.HERE.knows(player, 57) < 6); }
     /** Water is the edge of the world until you can surf. @return false when the player was just put back */
     private boolean boat(World.Cell cell) {
@@ -888,8 +948,13 @@ public final class Adventure implements Stage {
     @Override public void tile(int x, int z, int id, boolean solid) {
         GameMap m = map();
         if (m == null) return;
+        laid.put(key(x, z), id | (solid ? 0x400 : 0));
         for (int q = 0; q < 4; q++) column(m, x, z, q, world.replaced(m, x, z, id, solid, q >> 1, q & 1));
         CHANGED.computeIfAbsent(m.key(), k -> new HashSet<>()).add((long) x << 32 | z);
+    }
+    @Override public int tileAt(int x, int z) {
+        GameMap m = map();
+        return m == null ? 0 : laid.getOrDefault(key(x, z), m.tile(x, z)) & 0x3FF;
     }
     private void putBack(GameMap m) {
         Set<Long> cells = CHANGED.remove(m.key());

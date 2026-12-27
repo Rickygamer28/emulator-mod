@@ -7,7 +7,7 @@ import java.util.TreeMap;
 /** How far one player is in the adventure: the game's own switches and numbers, money, badges and bag. */
 public final class Story {
     public static final int RESULT = 0x800D, FACING = 0x800C, LAST_TALKED = 0x800F, ITEM = 0x800E;
-    static final int TRAINERS = 0x500, SYSTEM = 0x860;
+    public static final int TRAINERS = 0x500, SYSTEM = 0x860;
     public static final int HAS_POKEMON = SYSTEM, HAS_DEX = SYSTEM + 1, BADGES = SYSTEM + 7, STRENGTH = SYSTEM + 0x29, RUNNING_SHOES = SYSTEM + 0x60;
 
     public final BitSet flags = new BitSet();
@@ -20,6 +20,10 @@ public final class Story {
     public boolean girl, started;
     /** Where doors without a fixed destination lead: group, map, warp, x, z. */
     public int[] door = {-1, -1, -1, -1, -1};
+    /** The same for diving and for falling through the floor. Every map sets these again when you enter it. */
+    public int[] dive, hole;
+    /** What happens with every step on this map: 4 is ice that cracks, 7 a floor that does. */
+    public int footsteps;
     /** The map the player is on, as group << 8 | number, or -1. */
     public int place = -1;
 
@@ -32,6 +36,8 @@ public final class Story {
 
     /** Short notes that only count while you stay on one map. */
     public void forget() {
+        dive = hole = null;
+        footsteps = 0;
         flags.clear(0, 0x20);
         for (int v = 0x4000; v < 0x4010; v++) vars.remove(v);
     }

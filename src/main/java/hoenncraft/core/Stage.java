@@ -41,6 +41,8 @@ public interface Stage {
 
     void warp(int group, int map, int door, int x, int z);
     void tile(int x, int z, int id, boolean solid);
+    /** The number of the tile at a cell right now, after everything scripts have done to it. */
+    int tileAt(int x, int z);
 
     boolean give(int item, int count);
     boolean take(int item, int count);
@@ -66,4 +68,6 @@ public interface Stage {
     void whiteOut();
     long day();
     void log(String text);
+    /** A script asked for something this mod does not do. Only the self-test wants to know. */
+    default void skipped(String kind, int number) { }
 }

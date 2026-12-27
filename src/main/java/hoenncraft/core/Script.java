@@ -113,6 +113,8 @@ public final class Script {
     private int target(int pointer) { int o = offset(pointer); return o > 0 && rom.inside(o) ? o : -1; }
     private void jump(int to) { if (to < 0) ended = true; else at = to; }
 
+    /** For the self-test: just the first command. */
+    void one() { step(); }
     private void step() {
         int from = at, op = rom.u8(at);
         if (op >= SHAPE.length || !rom.inside(at)) { stage.log("unknown command " + op + " at " + Integer.toHexString(at)); ended = true; return; }
@@ -157,8 +159,16 @@ public final class Script {
             case 0x2F -> stage.sound(a[0], false);
             case 0x31 -> stage.sound(a[0], true);
             case 0x39, 0x3A, 0x3B, 0x3D, 0xD1, 0xD7, 0xE0 -> { stage.warp(a[0], a[1], a[2], coordinate(a[3]), coordinate(a[4])); ended = true; }
-            case 0x3C -> { stage.warp(a[0], a[1], 255, stage.playerX(), stage.playerZ()); ended = true; }
-            case 0x3E, 0x3F, 0x41, 0x40 -> story.door = new int[] {a[0], a[1], a[2], coordinate(a[3]), coordinate(a[4])};
+            case 0x3C -> {
+                boolean known = a[0] != 255 || a[1] != 255;
+                if (!known && story.hole != null) stage.warp(story.hole[0], story.hole[1], story.hole[2], story.hole[2] == 255 && story.hole[3] < 0 ? stage.playerX() : story.hole[3], story.hole[2] == 255 && story.hole[4] < 0 ? stage.playerZ() : story.hole[4]);
+                else if (known) stage.warp(a[0], a[1], 255, stage.playerX(), stage.playerZ());
+                ended = true;
+            }
+            case 0x3E, 0x3F -> story.door = new int[] {a[0], a[1], a[2], coordinate(a[3]), coordinate(a[4])};
+            case 0x40 -> story.dive = new int[] {a[0], a[1], a[2], coordinate(a[3]), coordinate(a[4])};
+            case 0x41 -> story.hole = new int[] {a[0], a[1], a[2], coordinate(a[3]), coordinate(a[4])};
+            case 0xA6 -> story.footsteps = a[0];
             case 0x42 -> { set(a[0], stage.playerX()); set(a[1], stage.playerZ()); }
             case 0x43 -> result(stage.partySize());
             case 0x44 -> result(stage.give(value(a[0]), value(a[1])) ? 1 : 0);
@@ -226,7 +236,7 @@ public final class Script {
             case 0xB6 -> wildFoe = new int[] {a[0], a[1], a[2]};
             case 0xB7 -> { if (wildFoe != null) wildBattle(wildFoe[0], wildFoe[1], wildFoe[2]); }
             case 0xCF, 0xCE, 0x96 -> result(0);
-            default -> { } // music, weather, lights, contests and other things that have no place here
+            default -> stage.skipped("command", op); // music, weather, lights, contests and other things that have no place here
         }
         if (at == from) ended = true;
     }
@@ -251,6 +261,19 @@ public final class Script {
         stage.fightWild(species, level, item);
         await(r -> { specials.outcome = r; result(r); if (r == 2) { stage.whiteOut(); ended = true; } });
     }
+
+    /** Two trainers right after each other, with a rest in between: a fight that others would share with you. */
+    void twoBattles(int first, int second) {
+        stage.heal();
+        stage.fight(book.trainer(first));
+        await(r -> {
+            if (r != 1) { lost(r); return; }
+            stage.heal();
+            stage.fight(book.trainer(second));
+            await(q -> { if (q != 1) lost(q); else { specials.outcome = 1; result(1); } });
+        });
+    }
+    private void lost(int how) { stage.whiteOut(); ended = true; }
 
     // ---- trainers ----
 

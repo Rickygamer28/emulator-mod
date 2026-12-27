@@ -105,7 +105,15 @@ public final class World {
                 build(new String[HEIGHT], m, m.worldX, m.worldZ, i >> 2 & 1, i >> 3, m.borderKind[i & 3], m.borderId[i & 3], 0, 1);
         }
         for (GameMap m : order) for (int t : laterTiles.getOrDefault(m.key(), Set.of())) for (int q = 0; q < 4; q++) replaced(new String[HEIGHT], m, 0, t >> 1, (t & 1) != 0, q >> 1, q & 1);
+        // Tiles that the game puts down in its own machine code: cracked ice, and the switches and beams of the electric gym.
+        extra(15, 0, 0x20E);
+        for (int id : new int[] {0x205, 0x206, 0x21A, 0x220, 0x221, 0x222, 0x223, 0x230, 0x231, 0x232, 0x233, 0x238, 0x239, 0x23A, 0x23B, 0x251}) extra(10, 0, id);
+        for (int id : new int[] {0x228, 0x229, 0x22A, 0x22B, 0x240, 0x241, 0x242, 0x243, 0x248, 0x249, 0x250}) extra(10, 0, id | 0x400);
         art.close();
+    }
+    private void extra(int group, int num, int tile) {
+        GameMap m = map(group, num);
+        if (m != null && book.complete) for (int q = 0; q < 4; q++) replaced(new String[HEIGHT], m, 0, tile & 0x3FF, tile >= 0x400, q >> 1, q & 1);
     }
 
     /** Follows the game's own map edges, so neighbouring routes line up exactly. */

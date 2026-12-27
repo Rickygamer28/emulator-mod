@@ -693,6 +693,16 @@ public final class GameMap {
     }
     /** The game's own number for what a tile does, or -1 outside the map. */
     public int behaviour(int x, int z) { int i = index(x, z); return i < 0 ? -1 : behaviour[i]; }
+    /** The number of the tile that the game itself has here, plus 0x400 when it blocks the way. */
+    public int tile(int x, int z) { int i = index(x, z); return i < 0 ? 0 : id[i] | (blocked[i] ? 0x400 : 0); }
+    public boolean underwater() { return type == 5; }
+    /** Deep enough to dive, or, down below, open enough to come up. */
+    public boolean divable(int x, int z) {
+        int b = behaviour(x, z);
+        return underwater() ? walkable(x, z) && b != 25 && b != 42 : isOpenWater(x, z) && (b == 17 || b == 18 || b == 20);
+    }
+    /** The map below or above this one, or null. */
+    public Link under() { for (Link l : links) if (l.direction() == (underwater() ? 6 : 5)) return l; return null; }
     public boolean isOpenWater(int x, int z) { int i = index(x, z); return i >= 0 && !blocked[i] && Behaviour.isWater(behaviour[i]); }
     public int key() { return group << 8 | num; }
     public boolean isWarpCell(int x, int z) {

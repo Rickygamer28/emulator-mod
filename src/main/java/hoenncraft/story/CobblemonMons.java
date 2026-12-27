@@ -92,6 +92,7 @@ final class CobblemonMons implements Mons {
     }
     private static Pokemon at(ServerPlayer p, int slot) { List<Pokemon> all = all(p); return slot >= 0 && slot < all.size() ? all.get(slot) : null; }
 
+    @Override public boolean exists(int number) { return PokemonSpecies.getByPokedexNumber(number, "cobblemon") != null; }
     @Override public int size(ServerPlayer p) { return all(p).size(); }
     @Override public int able(ServerPlayer p) { return (int) all(p).stream().filter(m -> m.getCurrentHealth() > 0).count(); }
     @Override public int number(ServerPlayer p, int slot) { Pokemon m = at(p, slot); return m == null ? 0 : m.getSpecies().getNationalPokedexNumber(); }

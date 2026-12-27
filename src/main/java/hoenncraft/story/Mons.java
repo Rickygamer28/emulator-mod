@@ -28,6 +28,7 @@ interface Mons {
 
     /** Pokemon that were caught or given, not counting empty places. */
     int size(ServerPlayer player);
+    boolean exists(int number);
     int able(ServerPlayer player);
     int number(ServerPlayer player, int slot);
     String name(ServerPlayer player, int slot);

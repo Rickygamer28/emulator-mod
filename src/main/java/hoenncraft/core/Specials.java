@@ -38,6 +38,13 @@ final class Specials {
             case 134, 135 -> { return stage.partySize(); }
             case 136 -> { return Math.max(0, stage.ableToFight() - 1); }
             case 522 -> { return stage.ableToFight(); }
+            case 40, 41, 251 -> { } // which Pokemon come along is up to the player
+            case 42 -> result(1);
+            case 142 -> barriers(true);
+            case 143 -> { for (int i = 0; i < 4; i++) stage.tile(SWITCHES[i][0], SWITCHES[i][1], i == var(0x8004) ? 0x206 : 0x205, false); }
+            case 147 -> { for (int[] s : SWITCHES) stage.tile(s[0], s[1], 0x206, false); barriers(false); }
+            case 239 -> { if (var(0x8004) == 8) script.twoBattles(734, 514); else result(1); }
+            case 300 -> { return tunnel(); }
             case 144 -> { }
             case 146 -> { story.var(0x8004, stage.playerX()); story.var(0x8005, stage.playerZ()); }
             case 148 -> script.sleep(10);
@@ -127,9 +134,39 @@ final class Specials {
             case 501 -> { return var(Story.RESULT); }
             case 519 -> { }
             case 521 -> { return 0; }
-            default -> { }
+            default -> stage.skipped("special", id);
         }
         return 0;
+    }
+
+    /** The floor switches of the electric gym, and its beams: tiles when on, then when off. */
+    private static final int[][] SWITCHES = {{0, 15}, {4, 12}, {3, 9}, {8, 9}},
+        FLAT = {{0x220, 0x230}, {0x221, 0x231}, {0x222, 0x232}, {0x223, 0x233}}, HIGH = {{0x228, 0x238}, {0x229, 0x239}, {0x22A, 0x23A}, {0x22B, 0x23B}};
+    private void barriers(boolean swap) {
+        int[][] now = new int[17][9];
+        for (int z = 5; z < 17; z++) for (int x = 0; x < 9; x++) {
+            int id = now[z][x] = stage.tileAt(x, z);
+            for (int[] f : FLAT) if (id == f[0]) stage.tile(x, z, f[1], false); else if (id == f[1] && swap) stage.tile(x, z, f[0], false);
+            for (int[] h : HIGH) if (id == h[0]) stage.tile(x, z, h[1], false); else if (id == h[1] && swap) stage.tile(x, z, h[0], true);
+            switch (id) {
+                case 0x240 -> stage.tile(x, z, now[z][x] = 0x242, true);
+                case 0x241 -> stage.tile(x, z, now[z][x] = 0x243, true);
+                case 0x248, 0x249 -> stage.tile(x, z, 0x21A, false);
+                case 0x242 -> { if (swap) stage.tile(x, z, now[z][x] = 0x240, true); }
+                case 0x243 -> { if (swap) stage.tile(x, z, now[z][x] = 0x241, true); }
+                case 0x21A -> { if (swap) stage.tile(x, z, now[z - 1][x] == 0x240 ? 0x248 : 0x249, true); }
+                case 0x250 -> stage.tile(x, z, 0x251, false);
+                case 0x251 -> { if (swap) stage.tile(x, z, 0x250, true); }
+                default -> { }
+            }
+        }
+    }
+    /** Has one of the boulders between the two halves of the tunnel been smashed? */
+    private int tunnel() {
+        if (story.flag(0xC7) || story.place != (24 << 8 | 4)) return 0;
+        int state = story.flag(0x3A3) ? 4 : story.flag(0x3A4) ? 5 : 0;
+        if (state > 0) story.var(0x409A, state);
+        return state > 0 ? 1 : 0;
     }
 
     private List<String> ferries() { return new ArrayList<>(List.of("SLATEPORT", "BATTLE FRONTIER", "Exit")); }

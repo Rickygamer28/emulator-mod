@@ -323,39 +323,62 @@ public final class Figure {
         return new Shot(out, s.flip);
     }
     /**
-     * The face is on the front. The side pictures have one of their own, and from an angle you would see both: so its
-     * eye goes, and where the front has hair down the side of the face, the side is hair as well.
+     * The eyes are on the front. The side pictures have one of their own, and from an angle you would see all of them:
+     * so that one becomes skin. Every other pixel stays exactly as the game drew it.
      */
     private Shot faceless(Shot front, Shot side, boolean right, int top, int neck) {
         List<Integer> skin = skin(front, top, neck);
-        if (skin.isEmpty()) return side;
         int[] px = new int[wide * high];
         for (int y = 0; y < high; y++) for (int k = 0; k < wide; k++) px[y * wide + k] = at(side, right ? wide - 1 - k : k, y);
-        int[] out = px.clone();
-        for (int y = top + (neck - top) / 4; y < neck; y++) {
-            int last0 = Math.min(far[y], near[y] + 7), eyes = -1;
-            // Everything from the nose to the last bit of skin in this row is face.
-            for (int k = near[y]; k <= last0; k++) if (like(skin, px[y * wide + k])) eyes = k;
-            if (eyes < 0) continue;
-            int tone = 0;
-            for (int k = near[y]; k <= eyes && tone == 0; k++) if (like(skin, px[y * wide + k])) tone = px[y * wide + k];
-            boolean started = false;
-            for (int k = near[y]; k <= eyes; k++) {
-                started |= like(skin, px[y * wide + k]) || k > near[y];
-                if (started && !like(skin, px[y * wide + k])) out[y * wide + k] = tone;
-            }
-            // The colour of the hair beside the face, as the front shows it.
-            int hair = 0;
-            for (int side0 = 0; side0 < 2 && hair == 0; side0++) for (int i = 0; i < 2 && hair == 0; i++) {
-                int c = at(front, side0 == 0 ? first[y] + i : last[y] - i, y);
-                if (c != 0 && !like(skin, c) && !eye(front, skin, side0 == 0 ? first[y] + i : last[y] - i, y)) hair = c;
-            }
-            if (hair == 0) continue;
-            int own = 0;
-            for (int k = eyes + 1; k <= far[y] && own == 0; k++) { int c = px[y * wide + k]; if (c != 0 && !like(skin, c) && !dark(c)) own = c; }
-            for (int k = near[y]; k <= far[y]; k++) if (out[y * wide + k] != 0 && like(skin, out[y * wide + k])) out[y * wide + k] = own != 0 ? own : hair;
+        int from = high, to = -1;
+        for (int y = top + (neck - top) / 3; y < neck; y++) for (int x = first[y] + 1; x < last[y]; x++) if (eye(front, skin, x, y)) { from = Math.min(from, y); to = Math.max(to, y); }
+        for (int y = Math.max(top, from - 1); y <= Math.min(neck - 1, to + 1); y++) for (int k = near[y] + 1; k <= Math.min(near[y] + 6, far[y]); k++) {
+            int c = px[y * wide + k];
+            if (c == 0 || like(skin, c) || !like(skin, px[y * wide + k - 1])) continue;
+            // The cheek is below an eye; below a strand of hair there is more hair.
+            boolean cheek = dark(c) && k < far[y] && like(skin, px[y * wide + k + 1]);
+            for (int b = y + 1; b <= Math.min(neck - 1, y + 3) && !cheek; b++) cheek = like(skin, px[b * wide + k]);
+            if (cheek) px[y * wide + k] = px[y * wide + k - 1];
         }
-        return new Shot(out, right);
+        sideburns(px, front, skin, right, top, neck);
+        return new Shot(px, right);
+    }
+    /**
+     * Where the front has hair beside the face, the side has it too, or the strand would hang there with cheek on both
+     * sides. It grows down from the hair above it, to where the strand ends.
+     */
+    private void sideburns(int[] px, Shot front, List<Integer> skin, boolean right, int top, int neck) {
+        // The hair is what covers the back of the head, seen from the side. Bald people have none.
+        int bald = 0;
+        for (int y = top + 1; y <= top + 4; y++) {
+            int mid = (first[y] + last[y] + 1) / 2;
+            if (like(skin, at(front, mid, y)) || like(skin, at(front, mid - 3, y)) && like(skin, at(front, mid + 3, y))) bald++;
+        }
+        if (bald >= 3) return;
+        java.util.Map<Integer, Integer> count = new java.util.HashMap<>();
+        for (int y = top + (neck - top) * 2 / 5; y < neck - 1; y++) for (int k = (near[y] + far[y]) / 2 + 1; k <= far[y]; k++) {
+            int c = px[y * wide + k];
+            if (c != 0 && !like(skin, c)) count.merge(c, 1, Integer::sum);
+        }
+        List<Integer> hair = count.entrySet().stream().filter(e -> e.getValue() >= 3).sorted((a, b) -> b.getValue() != a.getValue().intValue() ? b.getValue() - a.getValue() : a.getKey() - b.getKey()).limit(4).map(java.util.Map.Entry::getKey).toList();
+        if (hair.isEmpty()) return;
+        int end = -1;
+        for (int y = top; y < neck; y++) for (int i = 0; i < 3; i++) {
+            int x = right ? last[y] - i : first[y] + i, c = at(front, x, y);
+            if (c != 0 && !like(skin, c) && like(hair, c) && !eye(front, skin, x, y)) end = y;
+        }
+        int tone = hair.get(0);
+        for (int y = top + 1; y <= end; y++) {
+            int face = -1;
+            for (int k = near[y]; k <= far[y]; k++) if (like(skin, px[y * wide + k])) face = k;
+            for (int k = face + 1; face >= 0 && k <= far[y]; k++) if (hair.contains(px[y * wide + k])) { tone = px[y * wide + k]; break; }
+            for (int k = near[y]; k <= face; k++) if (like(skin, px[y * wide + k])) {
+                // A forehead stays free.
+                boolean under = false;
+                for (int b = top; b < y && !under; b++) under = px[b * wide + k] != 0 && !like(skin, px[b * wide + k]);
+                if (under) px[y * wide + k] = tone;
+            }
+        }
     }
     /** The tones of the face: what there is most of in its middle. */
     private List<Integer> skin(Shot front, int top, int neck) {

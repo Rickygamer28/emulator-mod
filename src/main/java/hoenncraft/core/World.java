@@ -897,7 +897,7 @@ public final class World {
     }
 
     private Spot stand(GameMap m, int x, int z) {
-        return new Spot((m.worldX + x) * 2 + 1, GROUND + 1 + m.height[m.index(x, z)], (m.worldZ + z) * 2 + 1);
+        return new Spot((m.worldX + x) * 2 + 1, GROUND + 1 + m.height[m.index(x, z)] + climb(m, x, z), (m.worldZ + z) * 2 + 1);
     }
 
     private Spot centre(GameMap m) {

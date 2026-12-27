@@ -234,7 +234,12 @@ public final class HoennCraft {
             player.sendSystemMessage(Component.literal(GameFile.problem()));
             leave(player);
         } else if (player.getPersistentData().getInt(LAID_OUT) >= SAME_PLACES) {
-            player.getPersistentData().putInt(LAID_OUT, LAYOUT);
+            // The same spot, but the ground there may be higher or lower than it was.
+            if (player.getPersistentData().getInt(LAID_OUT) < LAYOUT) {
+                World.Cell cell = world.cell(player.getBlockX(), player.getBlockZ());
+                boolean safe = cell != null && (cell.map().walkable(cell.x(), cell.z()) || cell.map().isOpenWater(cell.x(), cell.z()));
+                send(player, player.serverLevel(), safe ? world.spot(cell.map(), cell.x(), cell.z()) : world.start());
+            }
         } else {
             send(player, player.serverLevel(), world.start());
             player.sendSystemMessage(Component.literal("Hoenn was rebuilt by the new version, so you are back in Littleroot."));

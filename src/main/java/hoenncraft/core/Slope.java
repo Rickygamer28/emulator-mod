@@ -37,50 +37,72 @@ public final class Slope {
     /** The form for one block of a tile (sx, sz), or for a block on its own. Number 0 is flat ground. */
     static int of(boolean tile, int sx, int sz, int high) { return NUMBER[tile ? sx * 2 + sz : 4][high]; }
 
-    /** The ground's picture on the slope, and tall grass (the whole tile's, or null) standing on it. All of it hangs from the block above. */
-    static Piece look(int form, int[] ground, int[] blades, int sx, int sz) {
-        // A touch darker than level ground, so that you see the land rise.
-        if (form != 0) { ground = ground.clone(); for (int i = 0; i < ground.length; i++) if (ground[i] != 0) ground[i] = Thing.shade(ground[i], 0.93); }
-        int[] h = FORMS.get(form);
+    /**
+     * The ground's picture on the slope, and tall grass (the whole tile's picture, or null) standing on it. All of it
+     * hangs from the block above.
+     */
+    static Piece look(int form, int[] ground, int[] blades, boolean tall, int sx, int sz) {
+        int[] h = FORMS.get(form), flat = new int[64];
         StringBuilder s = new StringBuilder();
-        boolean[] done = new boolean[64];
-        if (form != 0) for (int z = 0; z < 8; z++) for (int x = 0; x < 8; x++) {
-            int y = h[z * 8 + x], x1 = x + 1, z1 = z + 1;
-            if (done[z * 8 + x] || y == 0) continue;
-            while (x1 < 8 && h[z * 8 + x1] == y && !done[z * 8 + x1]) x1++;
-            grow: for (; z1 < 8; z1++) for (int k = x; k < x1; k++) if (h[z1 * 8 + k] != y || done[z1 * 8 + k]) break grow;
-            for (int b = z; b < z1; b++) for (int a = x; a < x1; a++) done[b * 8 + a] = true;
-            box(s, h, x, x1, z, z1, y);
+        // A touch darker than level ground, so that you see the land rise. The little steps are as bright as the
+        // rest, so that they read as one surface.
+        int[] shaded = ground.clone();
+        for (int i = 0; i < shaded.length; i++) if (shaded[i] != 0) shaded[i] = Thing.shade(shaded[i], 0.93);
+        if (form != 0) relief(s, h, flat, 8, 2, 0, 0, "#t0", -16, false);
+        if (blades == null) return new Piece(s.toString(), List.of(shaded));
+        int[] all = plant(blades, tall), up = new int[64];
+        for (int i = 0; i < 64; i++) { int p = all[(sz * 8 + i / 8) * 16 + sx * 8 + i % 8]; up[i] = p == 0 ? 0 : Math.min(32, h[i] + p); }
+        relief(s, up, h, 8, 1, sx * 8, sz * 8, "#t1", -16, true);
+        return new Piece(s.toString(), List.of(shaded, blades));
+    }
+    /** Tall grass on level ground: a low plant for a whole tile. */
+    static Piece grass(int[] blades, boolean tall) {
+        StringBuilder s = new StringBuilder();
+        relief(s, plant(blades, tall), new int[256], 16, 1, 0, 0, "#t0", 0, true);
+        return new Piece(s.toString(), List.of(blades));
+    }
+    /** From above it is the game's picture; the leaves fan out from the middle, where they are highest. */
+    private static int[] plant(int[] blades, boolean tall) {
+        int[] h = new int[256];
+        for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) {
+            if (blades[z * 16 + x] == 0) continue;
+            double far = Math.hypot(x - 7.5, z - 7.5);
+            h[z * 16 + x] = far < 3 ? 7 : far < 5 ? 5 : far < 7.5 ? 3 : 2;
+            if (tall) h[z * 16 + x] *= 2;
         }
-        if (blades == null) return new Piece(s.toString(), List.of(ground));
-        // The same upright rows as on level ground, following the slope four pixels at a time.
-        for (int z = 7; z < 16; z += 8) for (int x = 0; x < 16; x += 4) {
-            int y = h[z / 2 * 8 + x / 2 + 1] - 16, u = sx * 8 + x / 2;
-            String uv = "{\"uv\":[" + u + "," + sz * 8 + "," + (u + 2) + "," + (sz * 8 + 8) + "],\"texture\":\"#t1\"}";
-            add(s, "{\"from\":[" + x + "," + y + "," + z + "],\"to\":[" + (x + 4) + "," + (y + 16) + "," + z + "],\"shade\":false,\"faces\":{\"north\":" + uv + ",\"south\":" + uv + "}}");
-        }
-        for (int z = 0; z < 16; z += 4) {
-            int y = h[(z / 2 + 1) * 8 + 7] - 16, u = sz * 8 + z / 2;
-            String uv = "{\"uv\":[" + u + "," + sx * 8 + "," + (u + 2) + "," + (sx * 8 + 8) + "],\"texture\":\"#t1\"}";
-            add(s, "{\"from\":[15," + y + "," + z + "],\"to\":[15," + (y + 16) + "," + (z + 4) + "],\"shade\":false,\"faces\":{\"west\":" + uv + ",\"east\":" + uv + "}}");
-        }
-        return new Piece(s.toString(), List.of(ground, blades));
+        return h;
     }
 
-    /** The little steps are as bright as the ground, so that they read as one surface. */
-    private static final String SOFT = "\"shade\":false,";
-    private static void box(StringBuilder s, int[] h, int x, int x1, int z, int z1, int y) {
-        int n = y, o = y, w = y, e = y;
-        for (int k = x; k < x1; k++) { n = Math.min(n, z == 0 ? 0 : h[(z - 1) * 8 + k]); o = Math.min(o, z1 == 8 ? 0 : h[z1 * 8 + k]); }
-        for (int k = z; k < z1; k++) { w = Math.min(w, x == 0 ? 0 : h[k * 8 + x - 1]); e = Math.min(e, x1 == 8 ? 0 : h[k * 8 + x1]); }
-        int a = x * 2, b = x1 * 2, c = z * 2, d = z1 * 2;
-        // The top, then each side as far down as it shows, in the colours right behind its edge.
-        add(s, "{\"from\":[" + a + "," + (y - 16) + "," + c + "],\"to\":[" + b + "," + (y - 16) + "," + d + "],\"faces\":{" + face("up", a, c, b, d) + "}}");
-        if (n < y) add(s, "{\"from\":[" + a + "," + (n - 16) + "," + c + "],\"to\":[" + b + "," + (y - 16) + "," + c + "]," + SOFT + "\"faces\":{" + face("north", b, c, a, c + 1) + "}}");
-        if (o < y) add(s, "{\"from\":[" + a + "," + (o - 16) + "," + d + "],\"to\":[" + b + "," + (y - 16) + "," + d + "]," + SOFT + "\"faces\":{" + face("south", a, d - 1, b, d) + "}}");
-        if (w < y) add(s, "{\"from\":[" + a + "," + (w - 16) + "," + c + "],\"to\":[" + a + "," + (y - 16) + "," + d + "]," + SOFT + "\"faces\":{\"west\":{\"uv\":[" + a + "," + c + "," + (a + 1) + "," + d + "],\"texture\":\"#t0\",\"rotation\":90}}}");
-        if (e < y) add(s, "{\"from\":[" + b + "," + (e - 16) + "," + c + "],\"to\":[" + b + "," + (y - 16) + "," + d + "]," + SOFT + "\"faces\":{\"east\":{\"uv\":[" + (b - 1) + "," + c + "," + b + "," + d + "],\"texture\":\"#t0\",\"rotation\":270}}}");
+    /** Columns of n by n, each two pixels wide, from the floor up to h; equal ones side by side become one box. */
+    private static void relief(StringBuilder s, int[] h, int[] floor, int n, int texel, int u, int v, String picture, int down, boolean shade) {
+        boolean[] done = new boolean[n * n];
+        for (int z = 0; z < n; z++) for (int x = 0; x < n; x++) {
+            int y = h[z * n + x], x1 = x + 1, z1 = z + 1;
+            if (done[z * n + x] || y <= floor[z * n + x]) continue;
+            while (x1 < n && h[z * n + x1] == y && !done[z * n + x1]) x1++;
+            grow: for (; z1 < n; z1++) for (int k = x; k < x1; k++) if (h[z1 * n + k] != y || done[z1 * n + k]) break grow;
+            int north = y, south = y, west = y, east = y;
+            for (int k = x; k < x1; k++) {
+                north = Math.min(north, z == 0 ? floor[k] : Math.max(floor[z * n + k], h[(z - 1) * n + k]));
+                south = Math.min(south, z1 == n ? floor[(n - 1) * n + k] : Math.max(floor[(z1 - 1) * n + k], h[z1 * n + k]));
+            }
+            for (int k = z; k < z1; k++) {
+                west = Math.min(west, x == 0 ? floor[k * n] : Math.max(floor[k * n + x], h[k * n + x - 1]));
+                east = Math.min(east, x1 == n ? floor[k * n + n - 1] : Math.max(floor[k * n + x1 - 1], h[k * n + x1]));
+                for (int a = x; a < x1; a++) done[k * n + a] = true;
+            }
+            int a = x * 2, b = x1 * 2, c = z * 2, d = z1 * 2, top = y + down, ua = u + x * texel, ub = u + x1 * texel, vc = v + z * texel, vd = v + z1 * texel;
+            // The top, then each side as far down as it shows, in the colours right behind its edge.
+            flat(s, a, top, c, b, top, d, shade, "up", ua, vc, ub, vd, picture, 0);
+            if (north < y) flat(s, a, north + down, c, b, top, c, shade, "north", ub, vc, ua, vc + 1, picture, 0);
+            if (south < y) flat(s, a, south + down, d, b, top, d, shade, "south", ua, vd - 1, ub, vd, picture, 0);
+            if (west < y) flat(s, a, west + down, c, a, top, d, shade, "west", ua, vc, ua + 1, vd, picture, 90);
+            if (east < y) flat(s, b, east + down, c, b, top, d, shade, "east", ub - 1, vc, ub, vd, picture, 270);
+        }
     }
-    private static String face(String name, int u0, int v0, int u1, int v1) { return "\"" + name + "\":{\"uv\":[" + u0 + "," + v0 + "," + u1 + "," + v1 + "],\"texture\":\"#t0\"}"; }
-    private static void add(StringBuilder s, String element) { s.append(s.length() > 0 ? "," : "").append(element); }
+    private static void flat(StringBuilder s, int x0, int y0, int z0, int x1, int y1, int z1, boolean shade, String side, int u0, int v0, int u1, int v1, String picture, int turn) {
+        s.append(s.length() > 0 ? "," : "").append("{\"from\":[").append(x0).append(',').append(y0).append(',').append(z0).append("],\"to\":[").append(x1).append(',').append(y1).append(',').append(z1).append("],")
+            .append(shade ? "" : "\"shade\":false,").append("\"faces\":{\"").append(side).append("\":{\"uv\":[").append(u0).append(',').append(v0).append(',').append(u1).append(',').append(v1)
+            .append("],\"texture\":\"").append(picture).append('"').append(turn == 0 ? "" : ",\"rotation\":" + turn).append("}}}");
+    }
 }

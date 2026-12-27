@@ -1053,12 +1053,27 @@ public final class GameMap {
         });
     }
 
+    /** The colours of the map's plainest tall grass; anything else in such a tile is the edge of a tree beside it. */
+    private Set<Integer> grassColours() {
+        if (grassColours == null) {
+            Map<Integer, Integer> count = new HashMap<>();
+            for (int i = 0; i < kind.length; i++) if (kind[i] == Kind.GRASS || kind[i] == Kind.LONG_GRASS) count.merge(id[i], 1, Integer::sum);
+            Set<Integer> all = new HashSet<>();
+            int most = count.values().stream().max(Integer::compare).orElse(0);
+            for (Map.Entry<Integer, Integer> e : count.entrySet()) if (e.getValue() * 4 >= most) for (int c : picture(e.getKey())) all.add(c);
+            grassColours = all;
+        }
+        return grassColours;
+    }
+    private Set<Integer> grassColours;
+
     /** Blades of grass: whatever is not one of the colours of the plain ground. */
     int[] blades(int metatile) {
         Set<Integer> ground = new HashSet<>();
         for (int c : picture(plain)) ground.add(c);
         int[] px = picture(metatile).clone();
-        for (int i = 0; i < 256; i++) if (ground.contains(px[i])) px[i] = 0;
+        Set<Integer> own = grassColours();
+        for (int i = 0; i < 256; i++) if (ground.contains(px[i]) || !own.isEmpty() && !own.contains(px[i])) px[i] = 0;
         return px;
     }
 

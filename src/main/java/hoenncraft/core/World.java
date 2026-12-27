@@ -312,7 +312,7 @@ public final class World {
             if (n < 8 || n > 230) blades = null;
         }
         if (form == 0 && blades == null) return;
-        String look = art.block(Art.Family.OVER, Slope.look(form, Pixels.quarter(m.floor(grass && blades != null ? m.plain() : m.id[i]), sx, sz), blades, sx, sz));
+        String look = art.block(Art.Family.OVER, Slope.look(form, Pixels.quarter(m.floor(grass && blades != null ? m.plain() : m.id[i]), sx, sz), blades, m.kind[i] == GameMap.Kind.LONG_GRASS, sx, sz));
         if (look == null) return;
         c[top + 1] = form == 0 ? null : "hoenncraft:slope[form=" + form + "]";
         c[top + 2] = look;
@@ -439,7 +439,7 @@ public final class World {
                 int n = Pixels.solid(blades);
                 if (n < 8 || n > 230) { c[top] = ground(m, id, sx, sz); return; }
                 c[top] = ground(m, m.plain(), sx, sz);
-                if (corner) c[top + 1] = art.block(Art.Family.GRASS, blades);
+                if (corner) c[top + 1] = art.block(Art.Family.OVER, Slope.grass(blades, kind == GameMap.Kind.LONG_GRASS));
             }
             case LEDGE -> {
                 c[top] = "dirt";

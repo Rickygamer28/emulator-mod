@@ -136,29 +136,78 @@ public final class World {
         if (m != null && book.complete) for (int q = 0; q < 4; q++) replaced(new String[HEIGHT], m, 0, tile & 0x3FF, tile >= 0x400, q >> 1, q & 1);
     }
 
-    /** Follows the game's own map edges, so neighbouring routes line up exactly. */
+    private record Joint(GameMap from, GameMap to, GameMap.Link link, int open, int turn) { }
+    /**
+     * Follows the game's own map edges, so neighbouring routes line up exactly. Not all of the game's round trips add up:
+     * a few come out two tiles off. Roads are joined first, then the sea, so such a gap ends up where nobody walks.
+     */
     private List<GameMap> join(GameMap start, Set<GameMap> placed) {
         List<GameMap> area = new ArrayList<>();
-        ArrayDeque<GameMap> queue = new ArrayDeque<>();
+        java.util.PriorityQueue<Joint> queue = new java.util.PriorityQueue<>(java.util.Comparator.<Joint>comparingInt(j -> -j.open).thenComparingInt(Joint::turn));
+        int turn = 0;
         start.worldX = start.worldZ = 0;
         placed.add(start);
-        queue.add(start);
-        while (!queue.isEmpty()) {
-            GameMap a = queue.poll();
+        for (GameMap a = start; a != null; ) {
             area.add(a);
             for (GameMap.Link l : a.links) {
                 GameMap b = map(l.group(), l.map());
-                if (b == null || l.direction() < 1 || l.direction() > 4 || !placed.add(b)) continue;
-                switch (l.direction()) {
-                    case 1 -> { b.worldX = a.worldX + l.offset(); b.worldZ = a.worldZ + a.depth; }
-                    case 2 -> { b.worldX = a.worldX + l.offset(); b.worldZ = a.worldZ - b.depth; }
-                    case 3 -> { b.worldX = a.worldX - b.width; b.worldZ = a.worldZ + l.offset(); }
-                    default -> { b.worldX = a.worldX + a.width; b.worldZ = a.worldZ + l.offset(); }
-                }
-                queue.add(b);
+                if (b != null && l.direction() >= 1 && l.direction() <= 4 && !placed.contains(b)) queue.add(new Joint(a, b, l, open(a, b, l), turn++));
+            }
+            a = null;
+            while (a == null && !queue.isEmpty()) {
+                Joint j = queue.poll();
+                if (!placed.add(j.to)) continue;
+                int[] at = corner(j.from, j.to, j.link);
+                a = j.to;
+                a.worldX = j.from.worldX + at[0];
+                a.worldZ = j.from.worldZ + at[1];
             }
         }
         return area;
+    }
+    /** Where a neighbour begins, seen from a map: below it, above it, to the left or to the right. */
+    private static int[] corner(GameMap a, GameMap b, GameMap.Link l) {
+        return switch (l.direction()) {
+            case 1 -> new int[] {l.offset(), a.depth};
+            case 2 -> new int[] {l.offset(), -b.depth};
+            case 3 -> new int[] {-b.width, l.offset()};
+            default -> new int[] {a.width, l.offset()};
+        };
+    }
+    /** 2 when you can walk from one map to the other, 1 when you can swim, 0 when only the scenery meets. */
+    private static int open(GameMap a, GameMap b, GameMap.Link l) {
+        int[] at = corner(a, b, l);
+        boolean upright = l.direction() < 3;
+        int best = 0;
+        for (int i = 0; i < (upright ? a.width : a.depth); i++) {
+            int x = upright ? i : l.direction() == 3 ? 0 : a.width - 1, z = !upright ? i : l.direction() == 2 ? 0 : a.depth - 1;
+            int u = (upright ? x : l.direction() == 3 ? -1 : a.width) - at[0], v = (!upright ? z : l.direction() == 2 ? -1 : a.depth) - at[1];
+            if (a.isOpenWater(x, z) && b.isOpenWater(u, v)) best = Math.max(best, 1);
+            else if (a.walkable(x, z) && b.walkable(u, v)) return 2;
+        }
+        return best;
+    }
+    /** The cell that lies beyond the edge of a map, the way the game counts: from neighbour to neighbour. */
+    public Cell beyond(GameMap m, int x, int z) {
+        for (int hop = 0; hop < 12; hop++) {
+            if (m.index(x, z) >= 0) return new Cell(m, x, z);
+            GameMap next = null;
+            for (GameMap.Link l : m.links) {
+                GameMap b = map(l.group(), l.map());
+                if (b == null || l.direction() < 1 || l.direction() > 4) continue;
+                boolean there = switch (l.direction()) { case 1 -> z >= m.depth; case 2 -> z < 0; case 3 -> x < 0; default -> x >= m.width; };
+                int[] at = corner(m, b, l);
+                int along = l.direction() < 3 ? x - at[0] : z - at[1];
+                if (!there || along < 0 || along >= (l.direction() < 3 ? b.width : b.depth)) continue;
+                next = b;
+                x -= at[0];
+                z -= at[1];
+                break;
+            }
+            if (next == null) return null;
+            m = next;
+        }
+        return null;
     }
 
     private static long key(int cx, int cz) { return (long) cx << 32 | cz & 0xFFFFFFFFL; }

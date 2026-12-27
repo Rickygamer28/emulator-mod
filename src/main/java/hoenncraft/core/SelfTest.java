@@ -316,14 +316,19 @@ public final class SelfTest {
         for (; round < 400 && idle < 4 && System.currentTimeMillis() < end; round++) {
             int before = facts.size();
             blocked.clear();
+            sent.clear();
+            Set<Door> at = new HashSet<>();
             Map<Integer, BitSet> now = new HashMap<>();
             for (ArrayDeque<Door> todo = new ArrayDeque<>(known); !todo.isEmpty() && System.currentTimeMillis() < end; ) {
                 Door d = todo.poll();
                 BitSet been = now.computeIfAbsent(d.map.key(), k -> new BitSet());
-                if (d.map.index(d.x, d.z) < 0 || been.get(d.map.index(d.x, d.z))) continue;
+                if (d.map.index(d.x, d.z) < 0 || !at.remove(d) && been.get(d.map.index(d.x, d.z))) continue;
                 List<Door> out = new ArrayList<>();
+                rush = null;
                 visit(p, d, been, out, blocked, round);
                 for (Door o : out) { if (known.add(o)) facts.add(o); todo.add(o); }
+                // Whoever is sent somewhere by a script goes there right away; the rest of this place comes after that.
+                if (rush != null) for (Door o : new Door[] {d, rush}) { at.add(o); todo.addFirst(o); }
                 note(s, facts);
                 ever.computeIfAbsent(d.map.key(), k -> new BitSet()).or(been);
             }
@@ -389,6 +394,15 @@ public final class SelfTest {
             if (!ended || n > 20 || p.story.save().equals(before)) { issue("a scene plays forever", at(p.map) + " at " + Integer.toHexString(due)); return true; }
         }
     }
+    private Door rush;
+    private final Set<Object> sent = new HashSet<>();
+    /** Is this the first time today that this place sends the player there? */
+    private boolean hurry(Door from, List<Door> out) {
+        Door to = out.get(out.size() - 1);
+        if (!sent.add(List.of(from, to))) return false;
+        rush = to;
+        return true;
+    }
     private static boolean left(Quiet p, List<Door> out) {
         if (p.gone == null) return false;
         out.add(p.gone);
@@ -403,7 +417,7 @@ public final class SelfTest {
         for (int again = 0; again < 12; again++) {
             if (!scenes(p, out)) {
                 // Sent away. Whatever else is here may still be reached by coming back.
-                if (again >= 8 || out.size() > 200) return;
+                if (hurry(d, out) || again >= 8 || out.size() > 200) return;
                 enter(p, d);
                 if (m.events.due(2, p.story) > 0) return;
             }
@@ -459,7 +473,7 @@ public final class SelfTest {
                             p.asked = false;
                             p.where = at(m) + " p" + who.id();
                             if (who.script() > 0 && who.figure() != 60) run(p, who.script(), who.id(), answer);
-                            if (p.gone != null) { left(p, out); enter(p, d); back = true; break walk; }
+                            if (p.gone != null) { left(p, out); if (hurry(d, out)) return; enter(p, d); back = true; break walk; }
                             if (!p.essence().equals(before)) { tried.removeIf(o -> o instanceof String); tried.add(key); back = true; break walk; }
                             if (!p.asked) break;
                         }
@@ -473,7 +487,7 @@ public final class SelfTest {
                         p.asked = false;
                         p.where = at(m, nx, nz) + " sign";
                         run(p, s.script(), 0, answer);
-                        if (p.gone != null) { left(p, out); enter(p, d); back = true; break walk; }
+                        if (p.gone != null) { left(p, out); if (hurry(d, out)) return; enter(p, d); back = true; break walk; }
                         if (!p.essence().equals(before)) { tried.removeIf(o -> o instanceof String); tried.add(key); back = true; break walk; }
                         if (!p.asked) break;
                     }
@@ -505,7 +519,7 @@ public final class SelfTest {
                         p.where = at(m, set.x(), set.z());
                         String before = p.essence();
                         run(p, set.script(), 0, 0);
-                        if (p.gone != null) { left(p, out); enter(p, d); back = true; break walk; }
+                        if (p.gone != null) { left(p, out); if (hurry(d, out)) return; enter(p, d); back = true; break walk; }
                         boolean stays = p.x == set.x() && p.z == set.z();
                         if (!p.essence().equals(before)) { back = true; break walk; }
                         if (!stays) { p.x = x; p.z = z; continue; }
@@ -622,7 +636,7 @@ public final class SelfTest {
             if (person == PLAYER) { x = at[0]; z = at[1]; }
         }
         private void across(int[] at) {
-            World.Cell next = SelfTest.this.world.cell((map.worldX + at[0]) * 2, (map.worldZ + at[1]) * 2);
+            World.Cell next = SelfTest.this.world.beyond(map, at[0], at[1]);
             if (next == null || next.map() == map) return;
             map = next.map();
             at[0] = next.x();

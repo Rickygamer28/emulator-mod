@@ -495,7 +495,8 @@ public final class Adventure implements Stage {
         s.z = z;
         World.Spot p = world.spot(s.map, x, z);
         // Off the edge of the map the ground belongs to the neighbour.
-        World.Cell c = world.cell((int) Math.floor(p.x()), (int) Math.floor(p.z()));
+        World.Cell c = world.beyond(s.map, x, z);
+        if (c == null) c = world.cell((int) Math.floor(p.x()), (int) Math.floor(p.z()));
         if (c != null && c.map() != s.map) p = world.spot(c.map(), c.x(), c.z());
         s.to = new double[] {p.x(), p.y(), p.z()};
         s.hop = hop;

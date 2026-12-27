@@ -72,6 +72,7 @@ final class TilePack implements PackResources {
         own = null;
         Map<String, byte[]> out = new TreeMap<>();
         out.put("models/block/none.json", utf8("{\"textures\":{\"particle\":\"minecraft:block/stone\"},\"elements\":[]}"));
+        out.put("blockstates/slope.json", utf8("{\"variants\":{\"\":{\"model\":\"hoenncraft:block/none\"}}}"));
         out.put("blockstates/deck.json", utf8("{\"variants\":{\"\":{\"model\":\"hoenncraft:block/none\"}}}"));
         out.put("blockstates/ledge.json", utf8("{\"variants\":{\"\":{\"model\":\"hoenncraft:block/none\"}}}"));
         out.put("models/block/flat.json", utf8("{\"render_type\":\"minecraft:cutout\",\"textures\":{\"particle\":\"#all\"},\"elements\":["

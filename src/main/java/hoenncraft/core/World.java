@@ -28,6 +28,8 @@ public final class World {
     /** The shape of the land: Hoenn itself first, then the woods and mountain tops that are maps of their own. */
     private final List<Land> lands = new ArrayList<>();
     private final Map<Land, List<GameMap>> landMaps = new HashMap<>();
+    /** The maps whose land is being shaped at the moment. */
+    private List<GameMap> shaping;
     private Land land(int x, int z) {
         if (x < INTERIORS_X - 5000) return lands.isEmpty() ? null : lands.get(0);
         for (int i = 1; i < lands.size(); i++) if (lands.get(i).holds(x, z)) return lands.get(i);
@@ -94,8 +96,9 @@ public final class World {
             else if (!m.inside() && (m.kind[i] == GameMap.Kind.TREE || m.kind[i] == GameMap.Kind.ROCK || m.kind[i] == GameMap.Kind.SOLID && m.thing[i] == null && Pixels.solid(m.cutout(m.id[i])) >= 20))
                 blockedTiles.putIfAbsent(m.tileName(m.id[i]), new TileInfo(m.picture(m.id[i]), m.kind[i]));
         }
-        lands.add(new Land(outdoors, 110));
-        for (List<GameMap> area : areas) if (area.stream().anyMatch(GameMap::openAir)) { Land l = new Land(area, 70); lands.add(l); landMaps.put(l, area); }
+        lands.add(new Land(this, outdoors, 110));
+        for (List<GameMap> area : areas) if (area.stream().anyMatch(GameMap::openAir)) { shaping = area; Land l = new Land(this, area, 70); lands.add(l); landMaps.put(l, area); }
+        for (Land l : lands) l.raise();
         findPeak();
         laterTiles = book.complete ? Crawler.tiles(this) : Map.of();
         numberPictures();
@@ -227,16 +230,17 @@ public final class World {
             if (m.house[i] != null) house(c, m, lx, lz, sx, sz, i);
             else if (touchDoor(x, z)) opening(c, m, lx, lz, sx, sz, i);
             else build(c, m, x, z, sx, sz, m.kind[i], m.id[i], m.height(i, sx, sz), m.rise[i]);
+            if (!m.inside() && m.house[i] == null) slope(c, m, lx, lz, sx, sz);
             if (m.inside()) room(c, m, lx, lz, sx, sz);
             else if (m.cave()) cave(c, m, lx, lz, sx, sz);
         } else if (x < INTERIORS_X - 5000) {
             GameMap n = nearest(x, z);
             int i = border(n, x, z);
-            build(c, n, x, z, sx, sz, n.borderKind[i], n.borderId[i], 0, 1);
+            build(c, n, x, z, sx, sz, n.borderKind[i], n.borderId[i], relief(x, z), 1);
         } else if (land(x, z) instanceof Land l) {
             GameMap n = Land.nearest(landMaps.get(l), x, z);
             int i = border(n, x, z);
-            build(c, n, x, z, sx, sz, n.borderKind[i] == GameMap.Kind.VOID ? GameMap.Kind.GROUND : n.borderKind[i], n.borderKind[i] == GameMap.Kind.VOID ? n.plain() : n.borderId[i], 0, 1);
+            build(c, n, x, z, sx, sz, n.borderKind[i] == GameMap.Kind.VOID ? GameMap.Kind.GROUND : n.borderKind[i], n.borderKind[i] == GameMap.Kind.VOID ? n.plain() : n.borderId[i], relief(x, z), 1);
             // Nobody walks off the map.
             if (besideMap(x, z)) for (int y = GROUND + 1; y < GROUND + 24; y++) if (c[y] == null) c[y] = "barrier";
         } else if (besideCave(x, z) instanceof GameMap cave) {
@@ -255,6 +259,32 @@ public final class World {
     private boolean besideMap(int x, int z) {
         for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) if (at(x + dx, z + dz) != null) return true;
         return false;
+    }
+
+    // ---- slopes ----
+
+    private int relief(int x, int z) { Land l = land(x, z); return l == null ? 0 : l.relief(x, z); }
+    /** The height of the ground where somebody can walk at a block, or a very low number. */
+    private int surface(GameMap from, int fromCell, int blockX, int blockZ) {
+        GameMap m = at(blockX >> 1, blockZ >> 1);
+        if (m == null) return -999;
+        int x = (blockX >> 1) - m.worldX, z = (blockZ >> 1) - m.worldZ, i = m.index(x, z);
+        if (!m.walkable(x, z) || m.kind[i] == GameMap.Kind.LEDGE || m.kind[i] == GameMap.Kind.SHALLOW) return -999;
+        int a = from.elevation[fromCell], b = m.elevation[i];
+        return a == b || a == 0 || b == 0 || a == 15 || b == 15 ? m.height(i, blockX & 1, blockZ & 1) : -999;
+    }
+    /** Where the ground beside a block is one higher, two low steps lead up to it. */
+    private void slope(String[] c, GameMap m, int x, int z, int sx, int sz) {
+        int i = m.index(x, z), top = GROUND + m.height(i, sx, sz);
+        if (!m.walkable(x, z) || m.kind[i] == GameMap.Kind.LEDGE || m.kind[i] == GameMap.Kind.SHALLOW || m.under[i] >= 0 || c[top] == null || c[top + 1] != null || c[top + 2] != null) return;
+        int bx = (m.worldX + x) * 2 + sx, bz = (m.worldZ + z) * 2 + sz, own = m.height(i, sx, sz), way = -1;
+        for (int d : new int[] {2, 3, 0, 1}) if (way < 0 && surface(m, i, bx + (d == 0 ? 1 : d == 1 ? -1 : 0), bz + (d == 3 ? 1 : d == 2 ? -1 : 0)) == own + 1) way = d;
+        if (way < 0) return;
+        int up = way;
+        String look = art.block(Art.Family.OVER, Stairs.slope(Pixels.quarter(m.floor(m.id[i]), sx, sz), up));
+        if (look == null) return;
+        c[top + 1] = "hoenncraft:slope[way=" + way + "]";
+        c[top + 2] = look;
     }
 
     // ---- rooms ----
@@ -575,6 +605,7 @@ public final class World {
         int cover = face ? m.id[back] : -1;
         int[] rock = m.picture(id);
         c[top] = remember(m, 6 + cover * 16, id, sx, sz, () -> upright(rock, sx, sz, 0, Pixels.quarter(face ? m.floor(cover) : rock, sx, sz)));
+        for (int y = top - 5; y < top - 1; y++) c[y] = rock(m, id, rock, y, sx, sz);
         c[top - 1] = remember(m, 7, id, sx, sz, () -> upright(rock, sx, sz, 1, Pixels.quarter(rock, sx, 1)));
         barrier(c, top + 1, top + 2);
     }
@@ -614,15 +645,16 @@ public final class World {
         }
         GameMap n = nearest(x, z);
         int i = border(n, x, z);
-        return new Place(n, n.borderId[i], n.borderKind[i], 0);
+        return new Place(n, n.borderId[i], n.borderKind[i], relief(x, z));
     }
 
     /**
      * A tree is two tiles wide and two tall in the picture. It becomes one model standing on the same 2x2 cells, with
      * the picture on all four sides. This works out which corner of its tree a cell is.
      */
-    private void tree(String[] c, GameMap m, int bx, int bz, int sx, int sz, int top) {
-        int x = bx, z = bz;
+    /** The four cells that one tree stands on, and which of them this is. */
+    record Tree(boolean front, boolean right, int leftX, int rightX, int crown, int trunk) { }
+    Tree treeAt(int x, int z) {
         Place here = place(x, z), up = place(x, z - 1), down = place(x, z + 1), right = place(x + 1, z), left = place(x - 1, z);
         int own = here.trunk(), lean = here.lean();
         int above = up.tree() ? up.trunk() : own, below = down.tree() ? down.trunk() : own;
@@ -633,8 +665,16 @@ public final class World {
         int partner = beside.tree() ? rightSide ? x - 1 : x + 1 : x;
         int leftX = rightSide ? partner : x, rightX = rightSide ? x : partner;
         int crown = front && up.tree() ? z - 1 : z, trunk = !front && down.tree() ? z + 1 : z;
-        int otherZ = front ? z - 1 : z + 1;
-        Place behind = front ? up : down, across = place(partner, otherZ);
+        return new Tree(front, rightSide, leftX, rightX, crown, trunk);
+    }
+    boolean isTree(int x, int z) { return place(x, z).tree(); }
+
+    private void tree(String[] c, GameMap m, int bx, int bz, int sx, int sz, int top) {
+        int x = bx, z = bz;
+        Tree t = treeAt(x, z);
+        boolean front = t.front, rightSide = t.right;
+        int leftX = t.leftX, rightX = t.rightX, crown = t.crown, trunk = t.trunk, otherZ = front ? z - 1 : z + 1, partner = rightSide ? leftX : rightX;
+        Place here = place(x, z), beside = place(rightSide ? x - 1 : x + 1, z), behind = place(x, otherZ), across = place(partner, otherZ);
         // Corners at different heights, next to a cliff, cannot share one tree.
         boolean whole = beside.tree() && behind.tree() && across.tree()
             && beside.height() == here.height() && behind.height() == here.height() && across.height() == here.height();
@@ -735,7 +775,10 @@ public final class World {
     private GameMap nearest(int x, int z) {
         GameMap best = home;
         long bestD = Long.MAX_VALUE;
-        for (GameMap m : outdoors) {
+        List<GameMap> near = outdoors;
+        if (x >= INTERIORS_X - 5000) near = land(x, z) instanceof Land l ? landMaps.get(l) : shaping != null ? shaping : outdoors;
+        if (near != outdoors) best = near.get(0);
+        for (GameMap m : near) {
             long dx = Math.max(0, Math.max(m.worldX - x, x - (m.worldX + m.width - 1)));
             long dz = Math.max(0, Math.max(m.worldZ - z, z - (m.worldZ + m.depth - 1)));
             long dist = dx * dx + dz * dz;

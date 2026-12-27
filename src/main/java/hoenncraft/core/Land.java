@@ -13,21 +13,25 @@ final class Land {
     final int x0, z0, w, d;
     private final byte[] type;
     private final float[] lift, depth, wild;
+    private final int[] relief;
+    private final List<GameMap> maps;
 
-    /** @param border what lies around a map: by map and corner of its two by two pattern */
-    Land(List<GameMap> maps, int margin) {
+    Land(World world, List<GameMap> maps, int margin) {
+        this.maps = maps;
         int a = Integer.MAX_VALUE, b = Integer.MAX_VALUE, c = Integer.MIN_VALUE, e = Integer.MIN_VALUE;
         for (GameMap m : maps) { a = Math.min(a, m.worldX); b = Math.min(b, m.worldZ); c = Math.max(c, m.worldX + m.width); e = Math.max(e, m.worldZ + m.depth); }
         x0 = a - margin;
         z0 = b - margin;
-        w = c - a + 2 * margin;
-        d = e - b + 2 * margin;
+        // A damaged file can place maps absurdly far apart.
+        w = (int) Math.min(6000, (long) c - a + 2 * margin);
+        d = (int) Math.min(6000, (long) e - b + 2 * margin);
         type = new byte[w * d];
         Arrays.fill(type, (byte) -1);
         float[] map = new float[w * d], sea = new float[w * d];
         wild = new float[w * d];
         Arrays.fill(map, 1e6F);
         for (GameMap m : maps) for (int i = 0; i < m.kind.length; i++) {
+            if (!holds(m.worldX + i % m.width, m.worldZ + i / m.width)) continue;
             int at = (m.worldZ - z0 + i / m.width) * w + m.worldX - x0 + i % m.width;
             map[at] = 0;
             type[at] = switch (m.kind[i]) {
@@ -69,6 +73,7 @@ final class Land {
                 : Math.min(10, (wild[i] - 2) * 0.6F * (0.25F + 1.2F * noise(x, z, 13)));
             lift[i] = near + far;
         }
+        relief = hills(world, map);
         // Rounds off the seams between forest and rock.
         float[] soft = lift.clone();
         for (int z = 1; z < d - 1; z++) for (int x = 1; x < w - 1; x++) {
@@ -79,6 +84,99 @@ final class Land {
             soft[i] = lift[i] * 0.4F + sum / 9 * 0.6F;
         }
         for (int i = 0; i < soft.length; i++) lift[i] = Math.min(TOP, Math.min(soft[i], Math.max(0, (wild[i] - 1.45F) * (type[i] == ROCK ? 3 : 1.5F))));
+    }
+
+    // ---- ground you can walk on ----
+
+    private int[] parent;
+    private int find(int i) { while (parent[i] != i) i = parent[i] = parent[parent[i]]; return i; }
+    private void join(int i, int j) { i = find(i); j = find(j); if (i != j) parent[Math.max(i, j)] = Math.min(i, j); }
+
+    /**
+     * Gives the flat routes their ups and downs. The land above a ledge is higher than the land below it, open country
+     * rolls a little, and everything in between becomes a slope. Towns, houses, shores, bridges and stairs stay level.
+     */
+    private int[] hills(World world, float[] far) {
+        int n = w * d;
+        parent = new int[n];
+        float[] g = new float[n], want = new float[n];
+        boolean[] fixed = new boolean[n];
+        byte[] ledge = new byte[n];
+        for (int i = 0; i < n; i++) { parent[i] = i; fixed[i] = far[i] > 7 || type[i] == SEA || i % w < 1 || i % w >= w - 1 || i < w || i >= n - w; }
+        for (GameMap m : maps) {
+            boolean wide = m.type != 1 && m.type != 2;
+            for (int i = 0; i < m.kind.length; i++) {
+                int x = m.worldX + i % m.width, z = m.worldZ + i / m.width;
+                if (!holds(x, z)) continue;
+                int at = at(x, z);
+                want[at] = wide ? Math.max(0, noise(x, z, 23) * 4.2F - 0.9F) : 0;
+                if (fixed[at]) continue;
+                int[] around = {at - 1, at + 1, at - w, at + w};
+                if (m.kind[i] == GameMap.Kind.LEDGE) ledge[at] = (byte) (m.behaviour[i] - 55);
+                if (m.house[i] != null || m.canopy[i] != null || m.isWarpCell(i % m.width, i / m.width) || m.ramp[i] != null || m.under[i] >= 0 || m.kind[i] == GameMap.Kind.BRIDGE
+                    || !m.blocked[i] && (m.elevation[i] == 0 || m.elevation[i] == 15)) for (int j : around) if (type[j] != SEA) join(at, j);
+                for (int k = 0; k < 2; k++) {
+                    int j = m.index(i % m.width + (k == 0 ? 1 : 0), i / m.width + k);
+                    if (j >= 0 && m.thing[i] != null && m.thing[i] == m.thing[j]) join(at, k == 0 ? at + 1 : at + w);
+                }
+            }
+        }
+        for (int i = 0; i < n; i++) if (type[i] == TREE && !fixed[i]) {
+            World.Tree t = world.treeAt(x0 + i % w, z0 + i / w);
+            for (int x : new int[] {t.leftX(), t.rightX()}) for (int z : new int[] {t.crown(), t.trunk()}) if (holds(x, z) && type[at(x, z)] == TREE) join(i, at(x, z));
+        }
+        // The shore is level with the sea.
+        boolean[] shore = fixed.clone();
+        for (int i = w; i < n - w; i++) if (type[i] == SEA) for (int k = 0; k < 9; k++) { int j = i + (k / 3 - 1) * w + k % 3 - 1; if (j >= 0 && j < n) shore[j] = true; }
+        for (int i = 0; i < n; i++) g[i] = shore[i] ? 0 : want[i];
+        for (int round = 0; round < 90; round++) for (int k = 0; k < n; k++) {
+            int i = (round & 1) == 0 ? k : n - 1 - k;
+            if (shore[i]) continue;
+            float sum = 0;
+            for (int way = 0; way < 4; way++) { int j = i + (way == 0 ? 1 : way == 1 ? -1 : way == 2 ? -w : w); sum += g[j] + STEP * (above(ledge[j], way ^ 1) - above(ledge[i], way)); }
+            g[i] = sum / 4 * 0.93F + want[i] * 0.07F;
+        }
+        // Whole blocks, never more than one up or down from a cell to the next.
+        int[] h = new int[n];
+        for (int i = 0; i < n; i++) h[i] = shore[i] ? 0 : Math.max(0, Math.min(9, Math.round(g[i])));
+        for (int i = 0; i < n; i++) { int r = find(i); h[r] = Math.min(h[r], h[i]); }
+        for (boolean more = true, back = false; more; back = !back) {
+            more = false;
+            for (int k = 0; k < n; k++) {
+                int i = back ? n - 1 - k : k, r = find(i), x = i % w;
+                for (int way = 0; way < 4; way++) {
+                    if (way == 0 && x == w - 1 || way == 1 && x == 0 || way == 2 && i < w || way == 3 && i >= n - w) continue;
+                    int j = i + (way == 0 ? 1 : way == 1 ? -1 : way == 2 ? -w : w), limit = h[find(j)] + (above(ledge[i], way) > 0 ? 0 : 1);
+                    if (h[r] > limit) { h[r] = limit; more = true; }
+                }
+            }
+        }
+        int[] out = new int[n];
+        for (int i = 0; i < n; i++) out[i] = h[find(i)];
+        parent = null;
+        return out;
+    }
+    private static final float STEP = 1.9F;
+    /** Is the side of a ledge in this direction (east, west, north, south) the upper one? */
+    private static int above(byte ledge, int way) {
+        return switch (ledge) {
+            case 1 -> way == 1; case 2 -> way == 0; case 3 -> way == 3; case 4 -> way == 2;
+            case 5 -> way == 1 || way == 3; case 6 -> way == 0 || way == 3; case 7 -> way == 1 || way == 2; case 8 -> way == 0 || way == 2;
+            default -> false;
+        } ? 1 : 0;
+    }
+    int relief(int x, int z) { return holds(x, z) ? relief[at(x, z)] : 0; }
+    /** Passes the new heights on to the maps, once. */
+    void raise() {
+        java.util.Set<House> done = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        for (GameMap m : maps) for (int i = 0; i < m.height.length; i++) {
+            int up = relief(m.worldX + i % m.width, m.worldZ + i / m.width);
+            if (m.house[i] != null && done.add(m.house[i])) m.house[i].floor += up;
+            if (up == 0) continue;
+            m.height[i] += up;
+            if (m.ramp[i] != null) for (int k = 0; k < 4; k++) m.ramp[i][k] += up;
+            if (m.under[i] >= 0) m.under[i] += up;
+        }
     }
 
     static int border(GameMap n, int x, int z) { return Math.floorMod(z - n.worldZ, 2) * 2 + Math.floorMod(x - n.worldX, 2); }

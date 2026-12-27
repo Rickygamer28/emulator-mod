@@ -284,7 +284,7 @@ public final class SelfTest {
             }
         }
     }
-    private static boolean soft(String block) { return block.startsWith("light") || block.startsWith("hoenncraft:over") || block.startsWith("hoenncraft:grass") || block.startsWith("hoenncraft:flat") || block.equals("water"); }
+    private static boolean soft(String block) { return block.startsWith("light") || block.startsWith("hoenncraft:slope") || block.startsWith("hoenncraft:over") || block.startsWith("hoenncraft:grass") || block.startsWith("hoenncraft:flat") || block.equals("water"); }
 
     // ---- playing the story ----
 

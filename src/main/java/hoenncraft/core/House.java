@@ -4,7 +4,8 @@ import java.util.Map;
 
 /** One building standing on a map: its model, and where the top left corner of its picture lies. */
 final class House {
-    final int floor, x, z, wide, deep;
+    int floor;
+    final int x, z, wide, deep;
     /** How far the picture of the roof carries on over ground behind the building, in tiles. */
     final int overhang;
     final Building model;

@@ -21,7 +21,7 @@ public final class Art {
         /** Solid cube. */ GROUND(120),
         /** Flat picture lying on top of water. */ FLAT(8),
         /** Part of an object that blocks the way. */ OBJECT(72),
-        /** Part of an object that hangs over open floor. */ OVER(12),
+        /** Part of an object that hangs over open floor. */ OVER(24),
         /** Upright pixel model you can walk through. */ GRASS(2),
         /** Narrow trees and ceilings. */ MODEL(6),
         /** Part of a building. */ BUILDING(48);

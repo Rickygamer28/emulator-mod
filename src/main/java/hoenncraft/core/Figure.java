@@ -22,7 +22,7 @@ public final class Figure {
     private final Rom rom;
     private final int info, palette;
 
-    private Figure(Book book, int info) {
+    private Figure(Book book, int info, int id) {
         this.rom = book.rom;
         this.info = info;
         wide = Math.max(8, Math.min(64, rom.s16(info + 8)));
@@ -30,7 +30,7 @@ public final class Figure {
         thing = (rom.u8(info + 12) & 0x40) != 0;
         palette = book.palette(rom.u16(info + 2));
         if (palette < 0) return;
-        if (thing) { poses.add(mesh(round(inner(picture(0))))); return; }
+        if (thing) { poses.add(mesh(thing(id, picture(0)))); return; }
         Shot[][] all = new Shot[4][3]; // south, north, west and east; still and two steps
         for (int d = 0; d < 4; d++) {
             int[] still = frames(d, 1), walk = frames(4 + d, 4);
@@ -56,7 +56,7 @@ public final class Figure {
     public static Figure of(Book book, int id) {
         int info = book.figure(id);
         if (info < 0) return null;
-        Figure f = new Figure(book, info);
+        Figure f = new Figure(book, info, id);
         return f.poses.isEmpty() && f.parts.isEmpty() ? null : f;
     }
 
@@ -437,17 +437,44 @@ public final class Figure {
     }
 
     /** Things with a single picture are as deep as they are wide. */
-    private Solid round(int[] px) {
+    private static final int BAG = 97, BOX = 113;
+    /** How big a thing is beside a person: the game draws a bag as wide as a man. */
+    public static float scale(int id) { return id == BAG ? 0.62F : 1; }
+    private Solid thing(int id, int[] px) { return id == BAG && wide == 16 ? bag(px) : id == BOX ? round(px, 1, 40) : round(inner(px), wide > 32 ? 0.5 : 0.9, 2); }
+    /** The same thing out of pixels, for trying things out. */
+    static Figure of(int id, int[] px, int wide) { Figure f = new Figure(wide, px.length / wide); f.poses.add(f.mesh(f.thing(id, px))); return f; }
+    private Figure(int wide, int high) { rom = null; info = palette = 0; this.wide = wide; this.high = high; thing = true; }
+
+    /** A satchel: a stuffed body with a flap, and a thin strap that stands up behind it. */
+    private Solid bag(int[] px) {
+        int[] in = px.clone();
+        for (int i = 16; i < in.length; i++) if (in[i] != 0 && (in[i] & 0xFF) > 200 && (in[i] >> 16 & 0xFF) > 225 && in[i - 16] != 0 && i / 16 > 10) in[i] = in[i - 16];
+        in = inner(in);
+        Solid s = new Solid();
+        for (int y = 0; y < high; y++) for (int x = 0; x < 16; x++) {
+            int c = in[y * 16 + x];
+            s.south[y * 16 + x] = s.north[y * 16 + x] = c;
+            if (c == 0) continue;
+            boolean body = y >= 4 && x <= 11;
+            // Fuller in the middle than at its edges.
+            double fx = Math.abs(x - 6) / 5.5, fy = Math.abs(y - 8.5) / 5;
+            int deep = !body ? 1 : (int) Math.round(3.6 * Math.pow(Math.max(0.05, 1 - Math.pow(fx, 4)), 0.4) * Math.pow(Math.max(0.05, 1 - Math.pow(fy, 4)), 0.35));
+            for (int k = -Math.max(1, deep); k < Math.max(1, deep); k++) s.put(x, y, 8 + k);
+        }
+        return s;
+    }
+    /** @param power 2 is round like a ball, more is closer to a box */
+    private Solid round(int[] px, double flat, double power) {
         Solid s = new Solid();
         for (int y = 0; y < high; y++) {
             int a = wide, b = -1;
             for (int x = 0; x < wide; x++) if (px[y * wide + x] != 0) { a = Math.min(a, x); b = Math.max(b, x); }
-            double r = (b - a + 1) / 2.0, m = (a + b) / 2.0, flat = wide > 32 ? 0.5 : 0.9;
+            double r = (b - a + 1) / 2.0, m = (a + b) / 2.0;
             for (int x = a; x <= b; x++) {
                 int c = px[y * wide + x];
                 s.south[y * wide + x] = s.north[y * wide + x] = c;
                 if (c == 0) continue;
-                int deep = (int) Math.round(Math.sqrt(Math.max(0.3, r * r - (x - m) * (x - m))) * flat);
+                int deep = (int) Math.round(Math.max(0.55, r * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(x - m) / r, power)), 1 / power)) * flat);
                 for (int k = -Math.max(1, deep); k < Math.max(1, deep); k++) if (wide / 2 + k >= 0 && wide / 2 + k < wide) s.put(x, y, wide / 2 + k);
             }
         }

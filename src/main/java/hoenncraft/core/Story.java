@@ -27,6 +27,10 @@ public final class Story {
     /** The map the player is on, as group << 8 | number, or -1. */
     public int place = -1;
 
+    /** Where a scene left people standing on the map the player is on: x, z and the way they look. Kept for when the player leaves the game there. */
+    public final Map<Integer, Integer> standing = new TreeMap<>();
+    public int standingOn = -1;
+
     public boolean flag(int f) { return f > 0 && flags.get(f & 0x7FFF); }
     public void flag(int f, boolean on) { if (f > 0) flags.set(f & 0x7FFF, on); }
     public int var(int v) { return vars.getOrDefault(v, 0); }
@@ -53,6 +57,8 @@ public final class Story {
             s.append(';');
             m.forEach((k, v) -> s.append(Integer.toHexString(k)).append('=').append(Integer.toHexString(v)).append(','));
         }
+        s.append(';').append(standingOn).append(';');
+        standing.forEach((k, v) -> s.append(Integer.toHexString(k)).append('=').append(Integer.toHexString(v)).append(','));
         return s.toString();
     }
 
@@ -72,6 +78,10 @@ public final class Story {
         int at = 9;
         for (Map<Integer, Integer> m : java.util.List.of(s.vars, s.bag, s.picked, s.trees))
             for (String e : p[at++].split(",")) if (!e.isEmpty()) m.put(Integer.parseInt(e.substring(0, e.indexOf('=')), 16), Integer.parseInt(e.substring(e.indexOf('=') + 1), 16));
+        if (p.length > at + 1) {
+            s.standingOn = Integer.parseInt(p[at++]);
+            for (String e : p[at].split(",")) if (!e.isEmpty()) s.standing.put(Integer.parseInt(e.substring(0, e.indexOf('=')), 16), Integer.parseInt(e.substring(e.indexOf('=') + 1), 16));
+        }
         return s;
     }
 }

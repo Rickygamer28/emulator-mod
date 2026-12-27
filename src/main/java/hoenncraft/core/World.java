@@ -894,7 +894,7 @@ public final class World {
     public Spot spot(GameMap m, int x, int z) {
         int i = m.index(Math.max(0, Math.min(m.width - 1, x)), Math.max(0, Math.min(m.depth - 1, z)));
         boolean wet = m.isOpenWater(x, z);
-        return new Spot((m.worldX + x) * 2 + 1, GROUND + (wet ? 0 : 1) + m.height[i] + (wet ? 0 : climb(m, x, z)), (m.worldZ + z) * 2 + 1);
+        return new Spot((m.worldX + x) * 2 + 1, GROUND + (wet ? 0 : m.kind[i] == GameMap.Kind.LEDGE ? 2 : 1) + m.height[i] + (wet ? 0 : climb(m, x, z)), (m.worldZ + z) * 2 + 1);
     }
     /** How far up a slope you are in the middle of a cell, in blocks. */
     private double climb(GameMap m, int x, int z) {

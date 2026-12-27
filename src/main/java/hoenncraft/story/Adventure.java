@@ -46,7 +46,7 @@ public final class Adventure implements Stage {
         final GameMap map;
         final Events.Person who;
         int x, z, homeX, homeZ, facing, habit;
-        boolean hidden, locked;
+        boolean hidden, locked, scripted;
         Actor body;
         // Walking: a list of steps, and the one being taken.
         int steps = -1, left, total, lag, goal = -1;
@@ -173,11 +173,17 @@ public final class Adventure implements Stage {
         script = null;
     }
 
-    private void save() { Saves.of(player.server).store(player.getUUID(), story); }
+    /** Who a scene has moved, and where they are now. */
+    private void remember() {
+        story.standing.clear();
+        story.standingOn = story.place;
+        for (Someone s : folk.getOrDefault(story.place, Map.of()).values()) if (s.scripted && s.x >= 0 && s.z >= 0) story.standing.put(s.who.id(), s.x << 16 | s.z << 4 | s.facing);
+    }
+    private void save() { if (script == null && story.place >= 0) remember(); Saves.of(player.server).store(player.getUUID(), story); }
     private void leave() {
-        boolean open = waitingWith != null;
+        boolean open = waitingWith != null, middle = script != null;
         wrapUp();
-        save();
+        if (middle) Saves.of(player.server).store(player.getUUID(), story); else save();
         saveNow();
         if (open) closeText();
         folk.values().forEach(m -> m.values().forEach(this::vanish));
@@ -189,6 +195,7 @@ public final class Adventure implements Stage {
         question = null;
         challenger = null;
         story.place = -1;
+        fresh = true;
         lastX = -9999;
     }
 
@@ -255,6 +262,7 @@ public final class Adventure implements Stage {
     private void start(int at, int person) {
         if (at <= 0) return;
         speaker = person;
+        remember();
         before = story.save();
         stood = new double[] {player.getX(), player.getY(), player.getZ()};
         spent = battling = false;
@@ -315,7 +323,11 @@ public final class Adventure implements Stage {
     public World.Spot door() { int[] d = story.door; return story.started && d[0] >= 0 ? world.entrance(d[0], d[1], d[2], d[3], d[4]) : null; }
     public boolean held() { return script != null || challenger != null || question != null; }
 
+    /** Has the player only just come into the game? */
+    private boolean fresh = true;
     private void enter(GameMap map, boolean throughDoor) {
+        boolean back = fresh && story.standingOn == map.key();
+        fresh = false;
         warped = false;
         story.place = map.key();
         story.forget();
@@ -340,6 +352,13 @@ public final class Adventure implements Stage {
         for (Events.Person p : map.events.people) if (story.flag(p.flag()) && here.containsKey(p.id())) vanish(here.remove(p.id()));
         moved.forEach((id, at) -> { Someone s = here.get(id); if (s != null) put(s, at[0], at[1]); });
         habits.forEach((id, h) -> { Someone s = here.get(id); if (s != null) { s.habit = h; look(s, book.facing(h)); } });
+        if (back) story.standing.forEach((id, at) -> {
+            Someone s = here.get(id);
+            if (s == null) return;
+            put(s, at >> 16, at >> 4 & 0xFFF);
+            s.scripted = true;
+            look(s, at & 3);
+        });
         gather();
         if (dark) fade(false);
         if (map.outdoors && !player.isCreative()) player.fallDistance = 0;
@@ -888,6 +907,7 @@ public final class Adventure implements Stage {
         s.left = 0;
         s.goal = -1;
         s.steps = steps;
+        s.scripted = true;
         if (s != self && s.body != null) { World.Spot p = world.spot(s.map, s.x, s.z); s.body.setPos(p.x(), p.y(), p.z()); }
     }
     @Override public boolean moving(int person) {
@@ -918,7 +938,7 @@ public final class Adventure implements Stage {
     @Override public void place(int person, int x, int z, boolean forGood) {
         if (forGood) moved.put(person, new int[] {x, z});
         Someone s = someone(person);
-        if (s != null && !(forGood && !quiet)) put(s, x, z);
+        if (s != null && !(forGood && !quiet)) { put(s, x, z); s.scripted = true; }
     }
     @Override public void habit(int person, int movement) {
         habits.put(person, movement);

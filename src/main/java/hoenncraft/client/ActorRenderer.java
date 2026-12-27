@@ -52,7 +52,7 @@ final class ActorRenderer extends EntityRenderer<Actor> {
         if (id == Looks.BALL && ball(actor, pose, buffers, light)) return;
         Figure f = figure(id);
         if (f == null) return;
-        float walked = net.minecraft.util.Mth.lerp(partial, actor.walkedBefore, actor.walked), size = f.thing ? THING : f.parts.isEmpty() ? PERSON : 0.09F;
+        float walked = net.minecraft.util.Mth.lerp(partial, actor.walkedBefore, actor.walked), size = f.thing ? THING * Figure.scale(id) : f.parts.isEmpty() ? PERSON : 0.09F;
         boolean walking = actor.walked != actor.walkedBefore;
         pose.pushPose();
         if (!f.thing) pose.mulPose(Axis.YP.rotationDegrees(switch (actor.direction()) { case 1 -> 180; case 2 -> -90; case 3 -> 90; default -> 0; }));

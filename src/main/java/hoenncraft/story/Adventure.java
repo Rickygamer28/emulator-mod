@@ -175,10 +175,11 @@ public final class Adventure implements Stage {
 
     private void save() { Saves.of(player.server).store(player.getUUID(), story); }
     private void leave() {
+        boolean open = waitingWith != null;
         wrapUp();
         save();
         saveNow();
-        answered();
+        if (open) closeText();
         folk.values().forEach(m -> m.values().forEach(this::vanish));
         folk.clear();
         wild.forEach(e -> { if (e.isAlive() && Mons.HERE != null) e.discard(); });

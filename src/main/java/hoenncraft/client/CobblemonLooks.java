@@ -107,9 +107,9 @@ final class CobblemonLooks implements Looks {
             back = back.lengthSqr() < 0.01 ? Vec3.directionFromRotation(0, me.getYRot()).scale(-1) : back.normalize();
             // Behind your own Pokemon and to its right, so that it stands at the lower left and the other at the upper right.
             Vec3 right = new Vec3(back.z, 0, -back.x), chest = near.add(0, Math.max(0.8, nearHigh * 0.8), 0);
-            Vec3 want = place(mc, me, chest, chest.add(back.scale(2.6 + wide)).add(right.scale(1.5 + wide * 0.6)).add(0, 0.9 + nearHigh * 0.25, 0));
+            Vec3 want = place(mc, me, chest, chest.add(back.scale(2.2 + wide)).add(right.scale(1.3 + wide * 0.6)).add(0, 0.7 + nearHigh * 0.25, 0));
             if (want.distanceTo(chest) < 1.6) {
-                Vec3 other = place(mc, me, chest, chest.add(back.scale(2.6 + wide)).add(right.scale(-1.5 - wide * 0.6)).add(0, 0.9 + nearHigh * 0.25, 0));
+                Vec3 other = place(mc, me, chest, chest.add(back.scale(2.2 + wide)).add(right.scale(-1.3 - wide * 0.6)).add(0, 0.7 + nearHigh * 0.25, 0));
                 if (other.distanceTo(chest) > want.distanceTo(chest)) want = other;
             }
             Vec3 look = near.add(0, nearHigh * 0.5, 0).lerp(far.add(0, farHigh * 0.55, 0), 0.72);

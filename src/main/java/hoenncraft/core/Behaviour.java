@@ -4,7 +4,7 @@ package hoenncraft.core;
 final class Behaviour {
     static final int TALL_GRASS = 2, LONG_GRASS = 3, DEEP_SAND = 6, SHALLOW_WATER = 23,
         ICE = 32, SAND = 33, ASH_GRASS = 36, FOOTPRINTS = 37, THIN_ICE = 38, CRACKED_ICE = 39,
-        TELEVISION = 134, BED = 192, CAVE_DOOR = 96, HOUSE_DOOR = 105, WATER_DOOR = 108, GYM_DOOR = 141, LEDGE_SOUTH = 59;
+        TELEVISION = 134, BED = 192, CAVE_DOOR = 96, HOUSE_DOOR = 105, WATER_DOOR = 108, GYM_DOOR = 141, LEDGE_SOUTH = 59, ESCALATOR_UP = 106;
 
     /** Bookshelves, shop shelves, computers and wall maps: nearly all front. */
     static boolean isTall(int b) { return b == 131 || b == 133 || b >= 224 && b <= 226 || b == 229; }

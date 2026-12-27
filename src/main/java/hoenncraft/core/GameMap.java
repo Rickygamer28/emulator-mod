@@ -130,6 +130,60 @@ public final class GameMap {
         music = rom.u16(header + 0x10);
     }
 
+    /** The way up or down at a cell with moving stairs beside it. */
+    final Map<Integer, Integer> moving = new HashMap<>();
+    void escalators() {
+        if (!inside()) return;
+        for (int i = 0; i < kind.length; i++) {
+            int x = i % width, z = i / width;
+            boolean up = behaviour[i] == Behaviour.ESCALATOR_UP;
+            if (!up && behaviour[i] != Behaviour.ESCALATOR_UP + 1 || x != 1 || z < 1 || z + 1 >= depth || !blocked[i - 1]) continue;
+            int[][] px = new int[6][];
+            for (int k = 0; k < 6; k++) px[k] = picture(id[i - 1 - width + k / 2 * width + k % 2]);
+            Map<Thing.Spot, Piece> model = new Escalator(px).build(up);
+            for (int k = 0; k < 6; k++) {
+                int j = i - 1 - width + k / 2 * width + k % 2;
+                thing[j] = null;
+                pieces.remove(j);
+                raised[j] = false;
+                bare[j] = true;
+                kind[j] = Kind.GROUND;
+            }
+            moving.put(i - 1, up ? 1 : -1);
+            model.forEach((spot, piece) -> pieces.computeIfAbsent(i(spot, x, z), k -> new ArrayList<>()).add(new Placed(spot.level(), piece, "escalator", spot, model)));
+        }
+    }
+    private int i(Thing.Spot spot, int x, int z) { return (z - 1 + spot.z()) * width + x - 1 + spot.x(); }
+
+    /** Some rooms are drawn as if you look into them, with side walls that run towards you. Here the side walls stand straight. */
+    void corners() {
+        if (!inside()) return;
+        for (int side = 0; side < 2 && depth > 4 && width > 4; side++) {
+            int x = side == 0 ? 0 : width - 1, out = side == 0 ? 0 : 15;
+            int[] px = picture(id[x]);
+            int black = Pixels.black(px);
+            if (blocked[x] && blocked[x + width] && kind[x] != Kind.VOID && black >= 40 && black < 230 && slanted(px, out, false)) {
+                kind[x] = kind[x + width] = Kind.VOID;
+                thing[x] = thing[x + width] = null;
+                niche[x] = niche[x + width] = false;
+                pieces.remove(x);
+                pieces.remove(x + width);
+                if (blocked[x + 2 * width] && Pixels.black(picture(id[x + 2 * width])) > 0) kind[x + 2 * width] = Kind.VOID; else bare[x + 2 * width] = true;
+            }
+            int last = (depth - 1) * width + x;
+            px = picture(id[last]);
+            black = Pixels.black(px);
+            if (blocked[last] && kind[last] != Kind.VOID && black >= 40 && black < 230 && slanted(px, out, true)) kind[last] = Kind.VOID;
+        }
+    }
+    private static boolean slanted(int[] px, int out, boolean below) {
+        int[] rows = new int[16];
+        for (int p = 0; p < 256; p++) if (Pixels.isBlack(px[p])) rows[p >> 4]++;
+        if (!Pixels.isBlack(px[(below ? 240 : 0) + out])) return false;
+        for (int y = 1; y < 16; y++) if (below ? rows[y] < rows[y - 1] : rows[y] > rows[y - 1]) return false;
+        return Math.abs(rows[0] - rows[15]) >= 8;
+    }
+
     /** Second step, once the whole game has been counted: decide what everything is. */
     void sort(Finder finder) {
         if (!inside()) for (int i = 0; i < kind.length; i++) if (blocked[i]) kind[i] = rules.kind(tileName(id[i]), look(i));
@@ -280,6 +334,10 @@ public final class GameMap {
     }
 
     /** The pixels at a cell that belong to some object, or null when there is only floor, wall, nature or a building. */
+    private static boolean even(int[] px, int y) {
+        for (int x = 0; x < 16; x++) if (px[y * 16 + x] == 0 || px[y * 16 + x] != px[y * 16]) return false;
+        return true;
+    }
     int[] content(int x, int z) {
         int i = index(x, z);
         if (house[i] != null || kind[i] == Kind.VOID || kind[i] == Kind.WATER) return null;
@@ -402,6 +460,12 @@ public final class GameMap {
         }
         adopt(content, floor);
         decorations(content);
+        // The first line of the floor, just below the skirting board, is no furniture.
+        for (int i = width; i < content.length; i++) if (content[i] != null && wallRow(i % width, i / width) == 1) {
+            int lines = 0;
+            for (int y = 15; y > 12 && even(content[i], y); y--) lines++;
+            if (lines > 0 && Pixels.solid(content[i]) - lines * 16 < 4) content[i] = null;
+        }
     }
 
     /**

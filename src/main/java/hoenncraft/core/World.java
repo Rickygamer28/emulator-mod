@@ -544,6 +544,11 @@ public final class World {
                     if (climb > 0) c[top] = ground(m, m.floorUnder(lx, lz), sx, sz);
                     return;
                 }
+                Integer moving = m.moving.get(m.index(lx, lz));
+                if (moving != null) {
+                    if (moving < 0) c[top] = c[top - 1] = null;
+                    barrier(c, moving < 0 ? top - 1 : top + 1, top + 2);
+                }
                 pieces(c, m, m.index(lx, lz), sx, sz, top, Art.Family.OVER, false);
                 House above = m.canopy[m.index(lx, lz)];
                 if (corner && above != null) for (int level = 0; level < 24 && top + 1 + level * 2 < HEIGHT; level++) {

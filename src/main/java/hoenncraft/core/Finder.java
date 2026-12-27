@@ -44,7 +44,7 @@ final class Finder {
         Set<Integer> layouts = new HashSet<>();
         for (GameMap m : maps) if (layouts.add(m.layout)) count(m);
         for (GameMap m : maps) m.sort(this);
-        for (GameMap m : maps) { find(m); m.fillNiches(); }
+        for (GameMap m : maps) { find(m); m.fillNiches(); m.corners(); m.escalators(); }
     }
 
     private static long pair(int a, int b, boolean down) { return ((long) a * 0x9E3779B1L ^ (long) b * 0x85EBCA6BL << 7) << 1 | (down ? 1 : 0); }

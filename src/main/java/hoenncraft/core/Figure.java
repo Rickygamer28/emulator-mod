@@ -174,7 +174,7 @@ public final class Figure {
         int[] raw = new int[w * h];
         for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
             int c = at(s, x0 + x, y0 + y);
-            raw[y * w + x] = c != 0 && ink(c) && !black(s, x0 + x, y0 + y) ? 0 : c;
+            raw[y * w + x] = c != 0 && ink(c) ? 0 : c;
         }
         return filled(raw, w, h);
     }
@@ -195,16 +195,6 @@ public final class Figure {
         }
         return out;
     }
-    /** Something that really is black, rather than a line around something else. */
-    private boolean black(Shot s, int x, int y) {
-        for (int b = y - 1; b <= y + 1; b++) for (int a = x - 1; a <= x + 1; a++) {
-            boolean all = true;
-            for (int j = -1; j <= 1 && all; j++) for (int i = -1; i <= 1 && all; i++) { int c = at(s, a + i, b + j); all = c != 0 && ink(c); }
-            if (all) return true;
-        }
-        return false;
-    }
-
     /** First and last column with something in it, without the outline; null when these rows are empty. */
     private int[] reach(Shot s, int y0, int y1) {
         int a = wide, b = -1;

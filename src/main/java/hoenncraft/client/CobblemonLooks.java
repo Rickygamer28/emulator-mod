@@ -81,6 +81,7 @@ final class CobblemonLooks implements Looks {
     private ArmorStand camera;
     private Vec3 eye, aim;
 
+    @Override public boolean watching() { return camera != null; }
     @Override public void tick() {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer me = mc.player;

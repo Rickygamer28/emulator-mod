@@ -37,4 +37,6 @@ interface Looks {
     float draw(int number, Actor actor, float partial, PoseStack pose, MultiBufferSource buffers, int light);
     /** Moves the camera during battles. Called every tick. */
     void tick();
+    /** Is the camera away from the player? Then their own back would only be in the picture. */
+    boolean watching();
 }

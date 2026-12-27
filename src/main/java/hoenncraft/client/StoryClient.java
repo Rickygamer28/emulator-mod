@@ -14,6 +14,7 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
+import net.neoforged.neoforge.client.event.RenderPlayerEvent;
 import net.neoforged.neoforge.common.NeoForge;
 
 /** The player's side of the story: text boxes, fades, and being led by a script. */
@@ -33,6 +34,7 @@ final class StoryClient {
         NeoForge.EVENT_BUS.addListener(StoryClient::tick);
         NeoForge.EVENT_BUS.addListener(StoryClient::input);
         NeoForge.EVENT_BUS.addListener(StoryClient::overlay);
+        NeoForge.EVENT_BUS.addListener((RenderPlayerEvent.Pre e) -> { if (Looks.HERE != null && Looks.HERE.watching() && e.getEntity() == Minecraft.getInstance().player) e.setCanceled(true); });
         NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut e) -> { frozen = dark = false; shade = 0; left = looking = 0; open = null; });
     }
 

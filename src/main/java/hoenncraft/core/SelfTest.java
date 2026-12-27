@@ -179,6 +179,7 @@ public final class SelfTest {
 
     /** @param answer what to say to every question */
     private boolean run(Quiet stage, int script, int person, int answer) {
+        Door start = new Door(stage.map, stage.x, stage.z, false);
         try {
             Script s = new Script(world, stage.story, stage, script, person);
             int asked = 0;
@@ -193,7 +194,7 @@ public final class SelfTest {
                 s.resume(stage.answers > 0 ? Math.min(pick, stage.answers - 1) : Math.max(0, pick));
                 if (asked > 200) break;
             }
-            if (stage.crossed && stage.gone == null && stage.map.index(stage.x, stage.z) >= 0) stage.gone = new Door(stage.map, stage.x, stage.z, false);
+            if (stage.crossed && stage.gone == null) stage.gone = stage.map.index(stage.x, stage.z) >= 0 ? new Door(stage.map, stage.x, stage.z, false) : start;
             stage.crossed = false;
             if (s.ended()) return true;
             issue("never ends", stage.where + " at " + Integer.toHexString(s.place()) + (asked > 200 ? " asking" : ""));
@@ -283,7 +284,7 @@ public final class SelfTest {
             }
         }
     }
-    private static boolean soft(String block) { return block.startsWith("hoenncraft:over") || block.startsWith("hoenncraft:grass") || block.startsWith("hoenncraft:flat") || block.equals("water"); }
+    private static boolean soft(String block) { return block.startsWith("light") || block.startsWith("hoenncraft:over") || block.startsWith("hoenncraft:grass") || block.startsWith("hoenncraft:flat") || block.equals("water"); }
 
     // ---- playing the story ----
 

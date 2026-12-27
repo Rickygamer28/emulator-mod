@@ -226,6 +226,35 @@ public final class GameMap {
 
     /** The plain wallpaper of a row, for the ends of a wall. */
     int[] bareWall(int row, int[] otherwise) { return plainWall[row] == null ? otherwise : Pixels.unblack(plainWall[row]); }
+    /** Part of the room, as opposed to its walls and the black around it. */
+    boolean open(int x, int z) {
+        int i = index(x, z);
+        if (i < 0 || kind[i] == Kind.VOID) return false;
+        return niche[i] || !isWall(x, z) && !(blocked[i] && thing[i] == null && Pixels.black(picture(id[i])) >= 60);
+    }
+    /** How high the room is, in blocks: halls are higher than living rooms. */
+    int ceiling() { int n = width * depth; return n < 170 ? 4 : n < 340 ? 5 : 7; }
+    /** A cell outside the room where its doormat leads. */
+    boolean isExit(int x, int z) {
+        if (open(x, z)) return false;
+        if (isWarpCell(x, z - 1) && open(x, z - 1)) return true;
+        boolean side = isWarpCell(x - 1, z) && open(x - 1, z) && !isExit(x - 1, z + 1) || isWarpCell(x + 1, z) && open(x + 1, z) && !isExit(x + 1, z + 1);
+        return side && index(x, z) < 0;
+    }
+    private final int[][] papers = new int[2][];
+    /** The wallpaper of the back wall, upper and lower half; where no wall was found, something in the colours of the floor. */
+    int[] wallpaper(int row) {
+        if (papers[row] != null) return papers[row];
+        int[] own = plainWall[row] == null ? plainWall[1 - row] : plainWall[row];
+        if (own != null) return papers[row] = Pixels.unblack(own);
+        long r = 0, g = 0, b = 0;
+        int n = 0;
+        for (int c : picture(plain)) if (!Pixels.isBlack(c)) { r += c >> 16 & 255; g += c >> 8 & 255; b += c & 255; n++; }
+        int c = n == 0 ? 0xFFB0B0A8 : 0xFF000000 | (int) (r / n) << 16 | (int) (g / n) << 8 | (int) (b / n);
+        int[] px = Pixels.flat(Thing.shade(c, 1.08)).clone();
+        if (row == 1) for (int p = 176; p < 256; p++) px[p] = Thing.shade(c, p < 192 ? 0.6 : 0.85);
+        return papers[row] = px;
+    }
     /** The wall as it looks behind furniture. */
     int[] wallPicture(int x, int z) {
         int i = index(x, z);
@@ -743,6 +772,29 @@ public final class GameMap {
 
     public boolean inside() { return type == 8 || type == 9; }
     boolean cave() { return type == 4; }
+    /** Woods, mountain tops and islands that are maps of their own. */
+    boolean openAir() { return !outdoors && !inside() && !underground() && type >= 1 && type <= 6; }
+    /** Cells of a cave with air above them. */
+    boolean airy(int x, int z) {
+        int i = index(x, z);
+        return i >= 0 && kind[i] != Kind.VOID && (!blocked[i] || kind[i] == Kind.WATER || thing[i] != null || text[i] != null);
+    }
+    /** The height of a cave's ceiling above the ground, in blocks: over the highest floor nearby, and lower at the sides. */
+    int roof(int x, int z) {
+        int most = 0, open = 0;
+        for (int dz = -3; dz <= 3; dz++) for (int dx = -3; dx <= 3; dx++) if (airy(x + dx, z + dz)) { most = Math.max(most, height[index(x + dx, z + dz)]); open++; }
+        return most + 6 + Math.min(4, open / 9);
+    }
+    private int[] cavePicture;
+    /** The rock of this cave: its most common piece of wall. */
+    int[] cavePicture() {
+        if (cavePicture != null) return cavePicture;
+        Map<Integer, Integer> count = new java.util.TreeMap<>();
+        for (int i = 0; i < id.length; i++) if (blocked[i] && kind[i] != Kind.VOID && kind[i] != Kind.WATER && thing[i] == null && Pixels.black(picture(id[i])) < 40 && Pixels.colours(picture(id[i])) > 2) count.merge(id[i], 1, Integer::sum);
+        int[] px = count.isEmpty() ? picture(plain).clone() : picture(count.entrySet().stream().max(Map.Entry.comparingByValue()).get().getKey());
+        if (count.isEmpty()) for (int p = 0; p < 256; p++) px[p] = Thing.shade(px[p], 0.6);
+        return cavePicture = px;
+    }
 
     public boolean walkable(int x, int z) {
         int i = index(x, z);

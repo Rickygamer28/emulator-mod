@@ -45,12 +45,12 @@ final class Carver {
 
     /**
      * One corner of a tree, turned around its trunk like on a potter's wheel so that it is round from every side.
+     * @param from the first step of the outline that is shown: 0 for the lower half, 8 for the upper, 4 for more of the middle
      * @param facing the half of the picture on the north or south side
      * @param side the half on the west or east side
      */
-    static Piece tree(boolean high, boolean right, boolean front, int[] half, int[] facing, int[] side, int[] plan) {
+    static Piece tree(int from, boolean right, boolean front, int[] half, int[] facing, int[] side, int[] plan) {
         Carver c = new Carver();
-        int from = high ? 8 : 0;
         for (int i = from; i < from + 8; ) {
             int end = i + 1;
             while (end < from + 8 && half[end] == half[i]) end++;

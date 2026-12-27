@@ -6,11 +6,14 @@ import java.util.Locale;
 public enum Shape {
     CUBE,
     // A narrow tree on a single cell, for the odd ones that do not come in a full 2x2.
-    TREE_SINGLE_LOW, TREE_SINGLE_HIGH;
+    TREE_SINGLE_LOW, TREE_SINGLE_HIGH,
+    /** A cube that is as bright from below as from above. */
+    CEILING;
 
     public String id() { return "shape_" + name().toLowerCase(Locale.ROOT); }
 
     public String model() {
+        if (this == CEILING) return "{\"ambientocclusion\":false,\"render_type\":\"minecraft:solid\",\"textures\":{\"particle\":\"#south\"},\"elements\":[{\"from\":[0,0,0],\"to\":[16,16,16],\"shade\":false,\"faces\":{\"down\":{\"uv\":[0,0,16,16],\"texture\":\"#up\",\"cullface\":\"down\"}}}]}";
         StringBuilder s = new StringBuilder();
         int[][] low = {{0, 8, 5}, {8, 11, 3}, {11, 16, 0}}, high = {{0, 6, 0}, {6, 9, 1}, {9, 12, 3}, {12, 14, 5}};
         for (int[] b : this == TREE_SINGLE_LOW ? low : high) single(s, b[0], b[1], b[2]);

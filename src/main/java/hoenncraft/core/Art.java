@@ -23,7 +23,7 @@ public final class Art {
         /** Part of an object that blocks the way. */ OBJECT(72),
         /** Part of an object that hangs over open floor. */ OVER(12),
         /** Upright pixel model you can walk through. */ GRASS(2),
-        /** Narrow trees. */ MODEL(4),
+        /** Narrow trees and ceilings. */ MODEL(6),
         /** Part of a building. */ BUILDING(48);
 
         public final int blocks;
@@ -74,6 +74,7 @@ public final class Art {
 
     /** From here on the numbering is final, so worlds stay valid however they are explored. */
     void close() { closed = true; }
+    boolean closed() { return closed; }
 
     public List<Skin> skins(Family family) { return skins.get(family); }
     public List<Piece> pieces(Family family) { return pieces.get(family); }

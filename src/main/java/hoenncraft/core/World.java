@@ -11,7 +11,7 @@ import java.util.Set;
 
 /** Every map laid out in one big world: Hoenn itself around 0,0 and all interiors far to the east. */
 public final class World {
-    public static final int GROUND = 64, FLOOR = 58, HEIGHT = 128;
+    public static final int GROUND = 64, FLOOR = 44, HEIGHT = 128;
     private static final int INTERIORS_X = 20000, GAP = 260;
     /** One tile of the game is this many blocks wide. Everything public here takes block positions. */
     public static final int SCALE = 2;
@@ -25,6 +25,14 @@ public final class World {
     private final List<GameMap> outdoors = new ArrayList<>();
     private final GameMap home;
     public final Art art = new Art();
+    /** The shape of the land: Hoenn itself first, then the woods and mountain tops that are maps of their own. */
+    private final List<Land> lands = new ArrayList<>();
+    private final Map<Land, List<GameMap>> landMaps = new HashMap<>();
+    private Land land(int x, int z) {
+        if (x < INTERIORS_X - 5000) return lands.isEmpty() ? null : lands.get(0);
+        for (int i = 1; i < lands.size(); i++) if (lands.get(i).holds(x, z)) return lands.get(i);
+        return null;
+    }
 
     /** What the overview pictures show. */
     record TileInfo(int[] picture, GameMap.Kind kind) { }
@@ -56,12 +64,14 @@ public final class World {
         if (home == null) throw new IOException("Littleroot Town is missing from this file");
 
         Set<GameMap> placed = new HashSet<>();
+        List<List<GameMap>> areas = new ArrayList<>();
         outdoors.addAll(join(home, placed));
         int x = INTERIORS_X, z = 0, rowDepth = 0;
         for (GameMap m : outdoors) m.outdoors = true;
         for (GameMap start : maps) {
             if (placed.contains(start)) continue;
             List<GameMap> area = join(start, placed);
+            areas.add(area);
             int minX = 0, minZ = 0, maxX = 0, maxZ = 0;
             for (GameMap m : area) {
                 minX = Math.min(minX, m.worldX);
@@ -84,6 +94,9 @@ public final class World {
             else if (!m.inside() && (m.kind[i] == GameMap.Kind.TREE || m.kind[i] == GameMap.Kind.ROCK || m.kind[i] == GameMap.Kind.SOLID && m.thing[i] == null && Pixels.solid(m.cutout(m.id[i])) >= 20))
                 blockedTiles.putIfAbsent(m.tileName(m.id[i]), new TileInfo(m.picture(m.id[i]), m.kind[i]));
         }
+        lands.add(new Land(outdoors, 110));
+        for (List<GameMap> area : areas) if (area.stream().anyMatch(GameMap::openAir)) { Land l = new Land(area, 70); lands.add(l); landMaps.put(l, area); }
+        findPeak();
         laterTiles = book.complete ? Crawler.tiles(this) : Map.of();
         numberPictures();
     }
@@ -102,7 +115,10 @@ public final class World {
         for (GameMap m : maps) if (!m.outdoors) order.add(m);
         for (GameMap m : order) {
             for (int z = 0; z < m.depth * 2; z++) for (int x = 0; x < m.width * 2; x++) column(m.worldX * 2 + x, m.worldZ * 2 + z);
-            if (m.outdoors) for (int i = 0; i < 16; i++)
+            if (m.inside()) for (int z = -2; z < m.depth * 2 + 2; z++) for (int x = -2; x < m.width * 2 + 2; x++) if (x < 0 || z < 0 || x >= m.width * 2 || z >= m.depth * 2) column(m.worldX * 2 + x, m.worldZ * 2 + z);
+            if (m.cave()) for (int z = -2; z < m.depth * 2 + 2; z++) for (int x = -2; x < m.width * 2 + 2; x++) if (x < 0 || z < 0 || x >= m.width * 2 || z >= m.depth * 2) column(m.worldX * 2 + x, m.worldZ * 2 + z);
+            if (m.outdoors || m.openAir()) for (int z = -8; z < m.depth * 2 + 8; z++) for (int x = -8; x < m.width * 2 + 8; x++) if (x < 0 || z < 0 || x >= m.width * 2 || z >= m.depth * 2) column(m.worldX * 2 + x, m.worldZ * 2 + z);
+            if (m.outdoors || m.openAir()) for (int i = 0; i < 16; i++)
                 build(new String[HEIGHT], m, m.worldX, m.worldZ, i >> 2 & 1, i >> 3, m.borderKind[i & 3], m.borderId[i & 3], 0, 1);
         }
         for (GameMap m : order) for (int t : laterTiles.getOrDefault(m.key(), Set.of())) for (int q = 0; q < 4; q++) replaced(new String[HEIGHT], m, 0, t >> 1, (t & 1) != 0, q >> 1, q & 1);
@@ -211,10 +227,22 @@ public final class World {
             if (m.house[i] != null) house(c, m, lx, lz, sx, sz, i);
             else if (touchDoor(x, z)) opening(c, m, lx, lz, sx, sz, i);
             else build(c, m, x, z, sx, sz, m.kind[i], m.id[i], m.height(i, sx, sz), m.rise[i]);
+            if (m.inside()) room(c, m, lx, lz, sx, sz);
+            else if (m.cave()) cave(c, m, lx, lz, sx, sz);
         } else if (x < INTERIORS_X - 5000) {
             GameMap n = nearest(x, z);
             int i = border(n, x, z);
             build(c, n, x, z, sx, sz, n.borderKind[i], n.borderId[i], 0, 1);
+        } else if (land(x, z) instanceof Land l) {
+            GameMap n = Land.nearest(landMaps.get(l), x, z);
+            int i = border(n, x, z);
+            build(c, n, x, z, sx, sz, n.borderKind[i] == GameMap.Kind.VOID ? GameMap.Kind.GROUND : n.borderKind[i], n.borderKind[i] == GameMap.Kind.VOID ? n.plain() : n.borderId[i], 0, 1);
+            // Nobody walks off the map.
+            if (besideMap(x, z)) for (int y = GROUND + 1; y < GROUND + 24; y++) if (c[y] == null) c[y] = "barrier";
+        } else if (besideCave(x, z) instanceof GameMap cave) {
+            cave(c, cave, x - cave.worldX, z - cave.worldZ, sx, sz);
+        } else if (besideRoom(x, z) instanceof GameMap room) {
+            room(c, room, x - room.worldX, z - room.worldZ, sx, sz);
         } else if (besideMap(x, z)) {
             // Invisible walls, so nobody walks off the edge of a room.
             for (int y = FLOOR; y < GROUND + 24; y++) c[y] = "barrier";
@@ -227,6 +255,71 @@ public final class World {
     private boolean besideMap(int x, int z) {
         for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) if (at(x + dx, z + dz) != null) return true;
         return false;
+    }
+
+    // ---- rooms ----
+
+    private GameMap besideRoom(int x, int z) {
+        for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) if (at(x + dx, z + dz) instanceof GameMap m && m.inside()) return m;
+        return null;
+    }
+    /** The game only draws the back wall. This closes the other sides with the same wallpaper and puts a ceiling with lamps on top. */
+    private void room(String[] c, GameMap m, int x, int z, int sx, int sz) {
+        int high = m.ceiling();
+        if (m.open(x, z)) {
+            // Even light everywhere, by day and by night.
+            if (sx == 0 && sz == 0 && c[GROUND + 2] == null) c[GROUND + 2] = "light[level=" + (high > 4 ? 15 : 14) + "]";
+            top(c, m, x, z, sx, sz, high);
+            return;
+        }
+        int i = m.index(x, z);
+        if (i >= 0 && m.isWall(x, z)) {
+            extend(c, m, 4, high);
+            top(c, m, x, z, sx, sz, high);
+            return;
+        }
+        java.util.Arrays.fill(c, null);
+        boolean near = false;
+        for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) near |= m.open(x + dx, z + dz);
+        if (!near) return;
+        foundation(c, GROUND);
+        c[GROUND] = ground(m, m.plain(), sx, sz);
+        top(c, m, x, z, sx, sz, high);
+        int from = 0;
+        if (m.isExit(x, z)) {
+            // The way out: an opening with daylight behind it.
+            for (int y = 1; y <= 3; y++) c[GROUND + y] = "barrier";
+            from = 3;
+        }
+        int[] low = m.wallpaper(1), up = m.wallpaper(0), cap = Pixels.flat(up[8]);
+        for (int y = from; y < 4; y++) {
+            int half = 1 - (y & 1), row = y;
+            c[GROUND + 1 + y] = remember(m, 16 + y, 0, sx, sz, () -> {
+                int[] px = row < 2 ? low : up;
+                return solid(new Art.Skin(Pixels.quarter(px, sx, half), Pixels.quarter(px, 1 - sx, half), Pixels.quarter(px, sz, half), Pixels.quarter(px, 1 - sz, half), cap));
+            });
+        }
+        extend(c, m, 4, high);
+    }
+    private void extend(String[] c, GameMap m, int from, int to) {
+        for (int y = from; y < to; y++) c[GROUND + 1 + y] = remember(m, 20, 0, 0, 0, () -> solid(Art.Skin.all(Pixels.flat(m.wallpaper(0)[8]))));
+    }
+    private void top(String[] c, GameMap m, int x, int z, int sx, int sz, int high) {
+        c[GROUND + high + 1] = ceiling(m, x, z, sx, sz);
+        c[GROUND + high + 2] = "smooth_stone";
+    }
+    private String ceiling(GameMap m, int x, int z, int sx, int sz) {
+        boolean lamp = Math.floorMod(x, 4) == 1 && Math.floorMod(z, 4) == 2 && m.open(x, z);
+        return remember(m, lamp ? 22 : 21, 0, sx, sz, () -> {
+            int c = m.wallpaper(0)[8], base = 0xFF000000;
+            for (int k = 0; k < 24; k += 8) base |= lamp ? 0xFF << k : (int) ((c >> k & 255) * 0.35 + 232 * 0.65) << k;
+            int[] px = new int[256];
+            for (int p = 0; p < 256; p++) {
+                boolean edge = (p & 15) == (sx == 0 ? 0 : 15) && (lamp || sx == 0) || p >> 4 == (sz == 0 ? 0 : 15) && (lamp || sz == 0);
+                px[p] = edge ? Thing.shade(base, lamp ? 0.72 : 0.9) : base;
+            }
+            return solid(new Art.Skin(px, px, px, px, px, Shape.CEILING));
+        });
     }
 
     /** Remembers the answer for one kind of block on one map. */
@@ -279,7 +372,7 @@ public final class World {
         boolean corner = sx == 0 && sz == 0;
         foundation(c, top);
         switch (kind) {
-            case WATER -> sea(c, m, id, sx, sz);
+            case WATER -> sea(c, m, id, x, z, sx, sz);
             case GRASS, LONG_GRASS -> {
                 int[] blades = m.blades(id);
                 int n = Pixels.solid(blades);
@@ -299,9 +392,7 @@ public final class World {
             }
             case TREE -> {
                 if (m.inside()) { object(c, m, lx, lz, sx, sz, top); return; }
-                c[top] = ground(m, m.plain(), sx, sz);
-                if (corner) tree(c, x, z, top);
-                barrier(c, top + 1, top + 4);
+                tree(c, m, x, z, sx, sz, top);
             }
             case ROCK, SOLID, SIGN -> {
                 if (rise == 0) cliffEdge(c, m, lx, lz, sx, sz, top, id);
@@ -314,11 +405,20 @@ public final class World {
                 else {
                     int[] px = m.picture(id);
                     c[top] = "dirt";
-                    c[top + 1] = remember(m, 4, id, sx, sz, () -> upright(px, sx, sz, 1, Pixels.quarter(px, sx, sz)));
-                    c[top + 2] = remember(m, 5, id, sx, sz, () -> upright(px, sx, sz, 0, Pixels.quarter(px, sx, sz)));
+                    Land land = m.cave() || m.inside() ? null : land(x, z);
+                    // Rock goes on upwards, into a mountain.
+                    int high = 2 + (land == null ? 0 : land.lift(x, z, sx, sz));
+                    for (int y = 1; y <= high && top + y < HEIGHT - 1; y++) c[top + y] = rock(m, id, px, y, sx, sz);
                 }
             }
             default -> {
+                if (m.index(lx, lz) < 0 && land(x, z) instanceof Land land) {
+                    // Meadows around the map roll into hills as well.
+                    int high = land.lift(x, z, sx, sz);
+                    foundation(c, top + high);
+                    c[top + high] = ground(m, id, sx, sz);
+                    return;
+                }
                 int here = m.index(lx, lz);
                 if (here >= 0 && m.under[here] >= 0) { bridge(c, m, here, sx, sz, top); return; }
                 if (m.index(lx, lz) >= 0 && m.raised[m.index(lx, lz)]) c[top] = cleared(m, lx, lz, sx, sz);
@@ -369,18 +469,82 @@ public final class World {
         return solid(new Art.Skin(Pixels.quarter(px, sx, 0), cap, cap, cap, cap));
     }
 
-    private void sea(String[] c, GameMap m, int id, int sx, int sz) {
-        for (int y = GROUND; y > FLOOR; y--) c[y] = y < GROUND - 3 ? "dirt" : null;
-        c[GROUND - 3] = "sandstone";
-        c[GROUND - 2] = c[GROUND - 1] = "water";
+    private void sea(String[] c, GameMap m, int id, int x, int z, int sx, int sz) {
+        Land land = land(x, z);
+        int bx = x * 2 + sx, bz = z * 2 + sz, deep = land == null ? 3 : Math.min(GROUND - FLOOR - 2, land.depth(x, z) + (land.depth(x, z) > 4 ? Land.hash(bx, bz) & 1 : 0)), roll = Land.hash(bz, bx) >>> 8 & 63;
+        java.util.Arrays.fill(c, FLOOR + 1, GROUND, null);
+        for (int y = FLOOR + 1; y < GROUND - deep; y++) c[y] = "dirt";
+        // Sand, with gravel and rocks here and there, and grass where the light still reaches.
+        float patch = Land.noise(x, z, 7);
+        c[GROUND - deep] = patch > 0.72F ? "gravel" : patch < 0.2F ? "sandstone" : "sand";
+        for (int y = GROUND - deep + 1; y < GROUND; y++) c[y] = "water";
+        if (deep > 4 && roll < 3) { c[GROUND - deep + 1] = "stone"; if (roll == 0 && deep > 6) c[GROUND - deep + 2] = "stone"; }
+        else if (deep > 3 && roll < 14 && patch < 0.6F && patch >= 0.2F) c[GROUND - deep + 1] = "seagrass";
         c[GROUND] = remember(m, 1, id, sx, sz, () -> art.block(Art.Family.FLAT, Pixels.quarter(m.picture(id), sx, sz)));
+    }
+
+    /** The piece of rock that Hoenn has most of. */
+    private GameMap peak;
+    private int peakTile;
+    private void findPeak() {
+        Map<String, Integer> count = new java.util.TreeMap<>();
+        int most = 0;
+        for (GameMap m : outdoors) for (int i = 0; i < m.kind.length; i++) {
+            if (m.kind[i] != GameMap.Kind.ROCK || Pixels.green(m.picture(m.id[i])) > 40 || Pixels.colours(m.picture(m.id[i])) < 3) continue;
+            int n = count.merge(m.tileName(m.id[i]), 1, Integer::sum);
+            if (n > most) { most = n; peak = m; peakTile = m.id[i]; }
+        }
+        if (peak != null) for (int q = 0; q < 8; q++) rock(peak, peakTile, peak.picture(peakTile), q >> 2, q >> 1 & 1, q & 1);
+    }
+
+    private String rock(GameMap m, int id, int[] px, int y, int sx, int sz) {
+        int low = y & 1;
+        return remember(m, 5 - low, id, sx, sz, () -> upright(px, sx, sz, low, Pixels.quarter(px, sx, sz)));
+    }
+
+    // ---- caves ----
+
+    private GameMap besideCave(int x, int z) {
+        for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) if (at(x + dx, z + dz) instanceof GameMap m && m.cave()) return m;
+        return null;
+    }
+    /** Rock all around and overhead, uneven like in a real cave. The walls grow up to the ceiling. */
+    private void cave(String[] c, GameMap m, int x, int z, int sx, int sz) {
+        int[] px = m.cavePicture();
+        int bx = m.worldX * 2 + x * 2 + sx, bz = m.worldZ * 2 + z * 2 + sz, roof = GROUND + m.roof(x, z) + Math.round(Land.noise(bx, bz, 9) * 3) + (Land.hash(bx, bz) & 1);
+        roof = Math.min(HEIGHT - 4, roof);
+        int i = m.index(x, z), top = 0;
+        boolean open = i >= 0 && m.airy(x, z);
+        if (i < 0 || m.kind[i] == GameMap.Kind.VOID) {
+            java.util.Arrays.fill(c, null);
+            boolean near = false;
+            for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) near |= m.airy(x + dx, z + dz);
+            if (!near) return;
+            foundation(c, GROUND + 1);
+            top = GROUND;
+        } else for (int y = HEIGHT - 1; y > 0 && top == 0; y--) if (c[y] != null) top = y;
+        if (open) {
+            int floor = GROUND + m.height[i];
+            if (sx == 0 && sz == 0 && floor + 2 < roof && c[floor + 2] == null) c[floor + 2] = "light[level=13]";
+            // Now and then a stone hangs down.
+            int hang = (Land.hash(bz + 5, bx) & 63) == 0 ? 2 : (Land.hash(bz + 5, bx) & 31) == 1 ? 1 : 0;
+            for (int y = roof - Math.min(hang, Math.max(0, roof - floor - 5)); y < roof; y++) if (c[y] == null) c[y] = caveRock(m, px, y, sx, sz);
+        } else for (int y = top + 1; y < roof; y++) if (c[y] == null || c[y].equals("barrier")) c[y] = caveRock(m, px, y, sx, sz);
+        c[roof] = caveRock(m, px, roof, sx, sz);
+        c[roof + 1] = caveRock(m, px, roof + 1, sx, sz);
+        c[roof + 2] = caveRock(m, px, roof + 2, sx, sz);
+        if (i < 0 && m.isWarpCell(x, z - 1) && m.airy(x, z - 1)) for (int y = 1; y <= 3; y++) c[GROUND + m.height[m.index(x, z - 1)] + y] = "barrier"; // daylight at the way out
+    }
+    private String caveRock(GameMap m, int[] px, int y, int sx, int sz) {
+        int low = y & 1;
+        return remember(m, 24 + low, 0, sx, sz, () -> upright(px, sx, sz, low, Pixels.quarter(px, sx, sz)));
     }
 
     /** A cell with an object on it, or an empty one that the game simply does not let you walk on. */
     private void object(String[] c, GameMap m, int x, int z, int sx, int sz, int top) {
         int i = m.index(x, z);
         if (m.isWetCell(x, z)) {
-            sea(c, m, m.water, sx, sz);
+            sea(c, m, m.water, m.worldX + x, m.worldZ + z, sx, sz);
             pieces(c, m, i, sx, sz, GROUND, Art.Family.OBJECT, true);
             return;
         }
@@ -457,7 +621,8 @@ public final class World {
      * A tree is two tiles wide and two tall in the picture. It becomes one model standing on the same 2x2 cells, with
      * the picture on all four sides. This works out which corner of its tree a cell is.
      */
-    private void tree(String[] c, int x, int z, int top) {
+    private void tree(String[] c, GameMap m, int bx, int bz, int sx, int sz, int top) {
+        int x = bx, z = bz;
         Place here = place(x, z), up = place(x, z - 1), down = place(x, z + 1), right = place(x + 1, z), left = place(x - 1, z);
         int own = here.trunk(), lean = here.lean();
         int above = up.tree() ? up.trunk() : own, below = down.tree() ? down.trunk() : own;
@@ -473,24 +638,54 @@ public final class World {
         // Corners at different heights, next to a cliff, cannot share one tree.
         boolean whole = beside.tree() && behind.tree() && across.tree()
             && beside.height() == here.height() && behind.height() == here.height() && across.height() == here.height();
-        c[top + 1] = treePart(false, whole, rightSide, front, place(leftX, trunk), place(rightX, trunk), place(leftX, crown), place(rightX, crown));
-        c[top + 3] = treePart(true, whole, rightSide, front, place(leftX, trunk), place(rightX, trunk), place(leftX, crown), place(rightX, crown));
+        // Deeper in the forest the ground rises and the trees are taller. A whole tree stands on one level.
+        Land land = land(x, z);
+        int rise = 0, extra = 0;
+        if (land != null) {
+            int cx = whole ? leftX : x, cz = whole ? crown : z;
+            rise = whole ? Math.min(Math.min(land.lift(leftX, crown), land.lift(rightX, crown)), Math.min(land.lift(leftX, trunk), land.lift(rightX, trunk))) : land.lift(x, z);
+            float wild = whole ? Math.min(Math.min(land.wild(leftX, crown), land.wild(rightX, crown)), Math.min(land.wild(leftX, trunk), land.wild(rightX, trunk))) : 0;
+            int roll = Land.hash(cx, cz) >>> 4 & 7;
+            extra = !whole || wild < 1.9F ? 0 : wild < 3.5F ? roll < 3 ? 1 : 0 : roll < 2 ? 0 : roll < 5 ? 1 : 2;
+        }
+        if (peak != null && m.index(x - m.worldX, z - m.worldZ) < 0 && land.lift(x, z) > 11 + Land.noise(x, z, 11) * 14) {
+            // Above the trees the mountains are bare rock.
+            int high = top + land.lift(x, z, sx, sz);
+            foundation(c, high - 6);
+            for (int y = high - 6; y <= high && y < HEIGHT; y++) c[y] = rock(peak, peakTile, peak.picture(peakTile), y, sx, sz);
+            return;
+        }
+        foundation(c, top + rise);
+        c[top + rise] = ground(m, m.plain(), sx, sz);
+        if (sx == 0 && sz == 0 && !art.closed()) for (int k = 0; k < 3; k++) treePart(k, whole, rightSide, front, place(leftX, trunk), place(rightX, trunk), place(leftX, crown), place(rightX, crown));
+        if (sx == 0 && sz == 0) for (int k = 0; k < 2 + extra; k++)
+            c[top + rise + 1 + k * 2] = treePart(k == 0 ? 0 : k == 1 + extra ? 1 : 2, whole, rightSide, front, place(leftX, trunk), place(rightX, trunk), place(leftX, crown), place(rightX, crown));
+        barrier(c, top + rise + 1, top + rise + 4);
     }
 
-    private record TreePart(boolean high, boolean whole, boolean right, boolean front, GameMap a, int aId, GameMap b, int bId, GameMap c, int cId, GameMap d, int dId) { }
+    private static int[] between(int[] up, int[] low) {
+        int[] px = new int[256];
+        System.arraycopy(up, 128, px, 0, 128);
+        System.arraycopy(low, 0, px, 128, 128);
+        return Pixels.fill(px);
+    }
+    private record TreePart(int part, boolean whole, boolean right, boolean front, GameMap a, int aId, GameMap b, int bId, GameMap c, int cId, GameMap d, int dId) { }
     private final Map<TreePart, String> treeParts = new java.util.concurrent.ConcurrentHashMap<>();
 
-    private String treePart(boolean high, boolean whole, boolean right, boolean front, Place lowLeft, Place lowRight, Place topLeft, Place topRight) {
-        TreePart part = new TreePart(high, whole, right, front, lowLeft.map(), lowLeft.id(), lowRight.map(), lowRight.id(), topLeft.map(), topLeft.id(), topRight.map(), topRight.id());
-        return treeParts.computeIfAbsent(part, k -> {
+    private String treePart(int part, boolean whole, boolean right, boolean front, Place lowLeft, Place lowRight, Place topLeft, Place topRight) {
+        TreePart key = new TreePart(part, whole, right, front, lowLeft.map(), lowLeft.id(), lowRight.map(), lowRight.id(), topLeft.map(), topLeft.id(), topRight.map(), topRight.id());
+        return treeParts.computeIfAbsent(key, k -> {
+            boolean high = part == 1;
             int[] l = high ? Pixels.leaves(topLeft.cutout()) : Pixels.fill(lowLeft.cutout());
             int[] r = high ? Pixels.leaves(topRight.cutout()) : Pixels.fill(lowRight.cutout());
+            // The middle of a tall tree: the lower half of its crown above the upper half of what is below.
+            if (part == 2) { l = between(topLeft.cutout(), lowLeft.cutout()); r = between(topRight.cutout(), lowRight.cutout()); }
             int[] facing = front == right ? r : l, side = front == right ? l : r;
             int[] plan = Pixels.leaves((right ? topRight : topLeft).cutout());
             if (front) plan = Pixels.upsideDown(plan);
             if (!whole) return solid(new Art.Skin(facing, facing, side, side, plan, high ? Shape.TREE_SINGLE_HIGH : Shape.TREE_SINGLE_LOW));
             int[] profile = Carver.profile(topLeft.cutout(), topRight.cutout(), lowLeft.cutout(), lowRight.cutout());
-            Piece piece = Carver.tree(high, right, front, profile, facing, side, plan);
+            Piece piece = Carver.tree(part == 1 ? 8 : part == 2 ? 4 : 0, right, front, profile, facing, side, plan);
             String b = piece == null ? "barrier" : art.block(Art.Family.OBJECT, piece);
             return b == null ? "oak_leaves" : b;
         });
@@ -551,7 +746,7 @@ public final class World {
 
     /** The ordinary Minecraft blocks that can appear, so they can be checked against the real game. */
     public static List<String> blockNames() {
-        return List.of("barrier", "oak_leaves", "bedrock", "dirt", "sandstone", "water", "smooth_stone", "grass_block", "stone");
+        return List.of("light[level=13]", "sand", "gravel", "seagrass", "barrier", "oak_leaves", "bedrock", "dirt", "sandstone", "water", "smooth_stone", "grass_block", "stone");
     }
 
     // ---- for the story ----
@@ -584,6 +779,7 @@ public final class World {
         String[] c = new String[HEIGHT];
         int i = m.index(x, z);
         if (i >= 0) replaced(c, m, m.height[i], id, solid, sx, sz);
+        if (i >= 0 && m.inside() && m.open(x, z)) room(c, m, x, z, sx, sz);
         return c;
     }
     private void replaced(String[] c, GameMap m, int height, int id, boolean solid, int sx, int sz) {

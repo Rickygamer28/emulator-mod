@@ -66,8 +66,8 @@ final class Stairs extends Thing {
                 level("up", 0, 16, low, low, z0, z0 + 1, riser);
             }
         }
-        if (further) upright("south", up ? STEPS * 2 * RISE - 1 : -16, 24, 0, dark);
-        if (!up) for (int x = 0; x <= 16; x += 16) emit(x == 0 ? "east" : "west", x, x, -16, 0, 0, 16, 0, 0, -1, new int[] {0, 0, 16, 16}, dark);
+        if (further) upright("south", up ? STEPS * 2 * RISE - 1 : -16, 24, 1, dark); // a little in front of the blocks around it, or the two would flicker
+        if (!up) for (int x = 1; x <= 15; x += 14) emit(x == 1 ? "east" : "west", x, x, -16, 0, 0, 16, 0, 0, -1, new int[] {0, 0, 16, 16}, dark);
         return finish();
     }
     private void level(String face, int x0, int x1, int y0, int y1, int z0, int z1, int[] texture) {

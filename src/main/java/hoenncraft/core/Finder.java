@@ -147,7 +147,9 @@ final class Finder {
 
     private void link(GameMap m, int[][] content, boolean[] done, ArrayDeque<Integer> queue, int a, int b, int from, boolean down) {
         int other = a == from ? b : a;
-        if (content[other] == null || done[other] || !together(m, content[a], content[b], a % m.width, a / m.width, down, false)) return;
+        boolean bedA = m.isBed(a % m.width, a / m.width), bedB = m.isBed(b % m.width, b / m.width);
+        if (bedA != bedB || m.isSeat(a % m.width, a / m.width) || m.isSeat(b % m.width, b / m.width)) return;
+        if (content[other] == null || done[other] || !bedA && !together(m, content[a], content[b], a % m.width, a / m.width, down, false)) return;
         done[other] = true;
         queue.add(other);
     }
@@ -201,6 +203,7 @@ final class Finder {
                 if (set) { t.single = true; t.front = Math.max(t.front, t.last() - t.first() - 9); }
                 if (standing > 0) { t.form = Thing.Form.BOX; t.front = standing; }
                 if (onlyWall) { t.form = Thing.Form.WALL; t.ground = (2 - Math.max(0, m.wallRow(x0, z0))) * 16; }
+                if (onlyAbove && cells.size() == 1 && t.chair() != 0) t.form = Thing.Form.SEAT;
                 rules.apply(t);
                 model = t.pieces();
             } catch (RuntimeException e) {

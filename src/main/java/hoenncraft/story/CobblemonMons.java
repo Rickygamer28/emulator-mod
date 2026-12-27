@@ -133,6 +133,22 @@ final class CobblemonMons implements Mons {
         new OpenPCPacket(pc).sendToPlayer(p);
     }
 
+    @Override public void noStarter(ServerPlayer p) {
+        // By name: this corner of Cobblemon has moved around between versions, and nothing breaks without it.
+        try {
+            Object manager = Cobblemon.INSTANCE.getClass().getMethod("getPlayerDataManager").invoke(Cobblemon.INSTANCE), data = null;
+            for (var m : manager.getClass().getMethods()) if (m.getName().equals("getGenericData") && m.getParameterCount() == 1 && m.getParameterTypes()[0].isInstance(p)) data = m.invoke(manager, p);
+            if (data == null) return;
+            boolean changed = !(boolean) data.getClass().getMethod("getStarterPrompted").invoke(data) || !(boolean) data.getClass().getMethod("getStarterSelected").invoke(data);
+            if (!changed) return;
+            for (String what : List.of("setStarterPrompted", "setStarterLocked", "setStarterSelected")) data.getClass().getMethod(what, boolean.class).invoke(data, true);
+            for (var m : data.getClass().getMethods()) if (m.getName().equals("sendToPlayer") && m.getParameterCount() == 1) { m.invoke(data, p); break; }
+            HoennCraft.LOG.info("Cobblemon will not offer a starter");
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            HoennCraft.LOG.info("Could not turn off Cobblemon's own starter: {}", e.toString());
+        }
+    }
+
     /** A trainer who stands in the world, so their Pokemon have somewhere to come out. */
     private static final class Challenger extends TrainerBattleActor implements EntityBackedBattleActor<LivingEntity> {
         private final LivingEntity body;

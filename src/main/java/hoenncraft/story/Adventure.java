@@ -59,7 +59,7 @@ public final class Adventure implements Stage {
     private ServerPlayer player;
     private final World world;
     private final Book book;
-    private final Story story;
+    private Story story;
     private final Map<Integer, Map<Integer, Someone>> folk = new HashMap<>();
     private final Map<Integer, int[]> moved = new HashMap<>();
     private final Map<Integer, Integer> habits = new HashMap<>();
@@ -70,7 +70,9 @@ public final class Adventure implements Stage {
     private Script script;
     private Someone challenger;
     private int clock, lastX = -9999, lastZ, waitChallenge, pushing;
-    private boolean unread, frozen, warped, offered, dark, quiet;
+    /** The person the running scene is about. */
+    private int speaker;
+    private boolean welcomed, unread, frozen, warped, offered, dark, quiet;
     private IntConsumer question;
     private double dryX, dryY, dryZ;
     private boolean dry;
@@ -109,9 +111,49 @@ public final class Adventure implements Stage {
     }
     static float yaw(int direction) { return direction == 0 ? 0 : direction == 1 ? 180 : direction == 2 ? 90 : -90; }
 
+    /** What the player was shown last and still has to react to. */
+    private String waitingFor = "", said = "";
+    private CompoundTag waitingWith;
+    private void window(String what, CompoundTag data) {
+        waitingFor = what;
+        waitingWith = data.copy();
+        waitingWith.putBoolean("again", true);
+        Net.tell(player, what, data);
+    }
+    private void answered() { waitingWith = null; }
+
+    /** Where things stood before the running scene, in case the player leaves in the middle of it. */
+    private String before;
+    private double[] stood;
+    /** Has this scene handed out something that cannot be taken back? Is it being finished without anyone watching? */
+    private boolean spent, rushing, battling;
+
+    /** Leaving halfway: either the scene starts over next time, or the rest of it happens right now. */
+    private void wrapUp() {
+        if (script == null) return;
+        Script now = script;
+        if (!spent && before != null) {
+            story = Story.load(before);
+            if (stood != null && player.level().dimension() == HoennCraft.HOENN) player.setPos(stood[0], stood[1], stood[2]);
+            HoennCraft.LOG.info("Left in the middle of a scene; it will start over");
+        } else {
+            rushing = true;
+            for (int n = 0; n < 20000 && !now.ended(); n++) {
+                now.tick();
+                if (now.waitsForAnswer()) { boolean won = battling; battling = false; now.resume(won ? 1 : 0); }
+            }
+            rushing = false;
+            HoennCraft.LOG.info("Left in the middle of a scene; the rest of it was skipped");
+        }
+        script = null;
+    }
+
     private void save() { Saves.of(player.server).store(player.getUUID(), story); }
     private void leave() {
+        wrapUp();
         save();
+        saveNow();
+        answered();
         folk.values().forEach(m -> m.values().forEach(this::vanish));
         folk.clear();
         wild.forEach(e -> { if (e.isAlive() && Mons.HERE != null) e.discard(); });
@@ -130,6 +172,12 @@ public final class Adventure implements Stage {
 
     public void tick() {
         clock++;
+        if (waitingWith != null && clock % 30 == 0 && (Mons.HERE == null || !Mons.HERE.fighting(player))) Net.tell(player, waitingFor, waitingWith);
+        if (!welcomed && clock > 40) {
+            welcomed = true;
+            if (story.started && Mons.HERE != null) Mons.HERE.noStarter(player);
+            if (story.started) tell("Welcome back, " + playerName() + "! Your adventure continues: " + story.badges() + (story.badges() == 1 ? " badge" : " badges") + ", $" + story.money + ".");
+        }
         if (!book.complete || player.isDeadOrDying()) return;
         if (!story.started) {
             if (!offered && clock > 60) { offered = true; offer(); }
@@ -172,6 +220,10 @@ public final class Adventure implements Stage {
 
     private void start(int at, int person) {
         if (at <= 0) return;
+        speaker = person;
+        before = story.save();
+        stood = new double[] {player.getX(), player.getY(), player.getZ()};
+        spent = battling = false;
         script = new Script(world, story, this, at, person);
     }
     private void finish() {
@@ -188,7 +240,10 @@ public final class Adventure implements Stage {
         }
         waitChallenge = 20;
         save();
+        saveNow();
     }
+    /** Writes the progress to disk, so it survives whatever happens to the game. */
+    private void saveNow() { player.server.overworld().getDataStorage().save(); }
 
     // ---- beginning ----
 
@@ -197,11 +252,15 @@ public final class Adventure implements Stage {
             player.sendSystemMessage(Component.literal("Install Cobblemon to play the Pokémon Emerald story here. Without it you can still look around."));
             return;
         }
-        question("Do you want to play the story of Pokémon Emerald?", List.of("Yes, as a boy", "Yes, as a girl", "Just look around"), r -> { if (r == 0 || r == 1) begin(r == 1); });
+        question("Do you want to play the story of Pokémon Emerald?", List.of("Yes, as a boy", "Yes, as a girl", "Just look around"), r -> {
+            if (r == 0 || r == 1) begin(r == 1);
+            else tell("All right! To start the story later, press Escape and choose My adventure.");
+        });
     }
     private void begin(boolean girl) {
-        story.started = true;
+        story.started = welcomed = true;
         story.girl = girl;
+        if (Mons.HERE != null) Mons.HERE.noStarter(player);
         new Script(world, story, this, book.newGameScript(), 0).runNow();
         // The game starts inside the moving truck; what happens there only decides which house is yours.
         GameMap truck = world.map(25, 40);
@@ -611,19 +670,21 @@ public final class Adventure implements Stage {
 
     void reply(String what, int number, String text) {
         switch (what) {
-            case "read" -> unread = false;
+            case "read" -> { unread = false; answered(); }
             case "answer" -> {
+                answered();
                 if (question != null) { IntConsumer q = question; question = null; q.accept(number); }
                 else if (script != null) script.resume(number);
             }
             case "name" -> {
                 if (script == null || !script.waitsForAnswer()) return;
+                answered();
                 if (!text.isBlank()) nickname(story.var(0x8004), text.strip());
                 script.resume(0);
             }
             case "buy" -> trade(number, text, true);
             case "sell" -> trade(number, text, false);
-            case "done" -> { if (script != null) script.resume(0); }
+            case "done" -> { answered(); if (script != null) script.resume(0); }
             case "menu" -> menu();
             case "use" -> useItem(number);
             case "story" -> { if (!story.started) offer(); }
@@ -658,7 +719,7 @@ public final class Adventure implements Stage {
         }
         t.put("own", own);
         t.putInt("money", story.money);
-        Net.tell(player, "shop", t);
+        window("shop", t);
     }
     private CompoundTag line(int id, int price, int count) {
         CompoundTag t = new CompoundTag();
@@ -700,24 +761,41 @@ public final class Adventure implements Stage {
 
     @Override public String playerName() { return player.getGameProfile().getName(); }
     @Override public void say(String text) {
-        if (quiet) return;
+        if (quiet || rushing) return;
         CompoundTag t = new CompoundTag();
         t.putString("text", text);
+        Someone who = speaking();
+        if (who != null) {
+            double[] at = where(who);
+            t.putDouble("x", at[0]);
+            t.putDouble("y", at[1] + (who.who.figure() == 59 ? 0.3 : 1.45));
+            t.putDouble("z", at[2]);
+        }
         unread = true;
-        Net.tell(player, "say", t);
+        said = text;
+        window("say", t);
+    }
+    /** Who the text belongs to: the one that was spoken to, or in a scene the one who moved last. */
+    private Someone speaking() {
+        if (script == null) return null;
+        Someone s = speaker > 0 && speaker != PLAYER ? someone(speaker) : null;
+        return s == null || s.hidden || s.map.key() != story.place || player.distanceToSqr(where(s)[0], where(s)[1], where(s)[2]) > 24 * 24 ? null : s;
     }
     @Override public boolean read() { return !unread; }
-    @Override public void closeText() { unread = false; if (!quiet) Net.tell(player, "close", new CompoundTag()); }
+    @Override public void closeText() { unread = false; answered(); if (!quiet) Net.tell(player, "close", new CompoundTag()); }
     @Override public void ask(String text, List<String> answers, boolean canCancel) {
+        battling = false;
+        if (rushing) return;
         CompoundTag t = new CompoundTag();
         if (text != null) t.putString("text", text);
         ListTag list = new ListTag();
         for (String a : answers) list.add(StringTag.valueOf(a));
         t.put("answers", list);
         t.putBoolean("cancel", canCancel);
-        Net.tell(player, "ask", t);
+        window("ask", t);
+        if (text == null && !said.isEmpty()) waitingWith.putString("text", said.substring(said.lastIndexOf('\f') + 1));
     }
-    @Override public void askName(String title) { CompoundTag t = new CompoundTag(); t.putString("text", title); Net.tell(player, "name", t); }
+    @Override public void askName(String title) { battling = false; if (rushing) return; CompoundTag t = new CompoundTag(); t.putString("text", title); window("name", t); }
     @Override public void freeze(boolean on) {
         if (quiet) return;
         frozen = on;
@@ -740,20 +818,22 @@ public final class Adventure implements Stage {
     @Override public void cry(int species) { }
 
     @Override public void move(int person, int steps) {
+        if (person != PLAYER) speaker = person;
         Someone s = someone(person);
-        if (s == null || steps < 0) return;
+        if (s == null || steps < 0 || rushing) return;
         s.left = 0;
         s.goal = -1;
         s.steps = steps;
         if (s != self && s.body != null) { World.Spot p = world.spot(s.map, s.x, s.z); s.body.setPos(p.x(), p.y(), p.z()); }
     }
     @Override public boolean moving(int person) {
+        if (rushing) return false;
         if (person == PLAYER) return self != null && self.busy();
         Someone s = someone(person);
         return s != null && s.busy();
     }
     @Override public void face(int person, int direction) { Someone s = someone(person); if (s != null) look(s, direction); }
-    @Override public void facePlayer(int person) { Someone s = someone(person); if (s != null && s != self) look(s, towards(s)); }
+    @Override public void facePlayer(int person) { if (person != PLAYER) speaker = person; Someone s = someone(person); if (s != null && s != self) look(s, towards(s)); }
     @Override public void show(int person, boolean visible) { Someone s = someone(person); if (s != null) hide(s, !visible); }
     @Override public void add(int person) {
         GameMap m = map();
@@ -800,8 +880,9 @@ public final class Adventure implements Stage {
         if (to == null) { log("no way to " + group + "." + map); return; }
         if (door == 255 && x >= 0 && z >= 0) { GameMap m = world.map(group, map); to = world.spot(m, x, z); }
         self = null;
-        warped = true;
         dry = false;
+        if (rushing) { player.setPos(to.x(), to.y(), to.z()); return; }
+        warped = true;
         HoennCraft.send(player, player.serverLevel(), to);
     }
     @Override public void tile(int x, int z, int id, boolean solid) {
@@ -830,6 +911,7 @@ public final class Adventure implements Stage {
 
     @Override public boolean give(int item, int count) {
         if (item <= 0) return false;
+        spent = true;
         Book.Item it = book.item(item);
         if (!Goods.give(player, it, count)) story.bag.merge(item, count, Integer::sum);
         return true;
@@ -839,13 +921,14 @@ public final class Adventure implements Stage {
         return Goods.take(player, book.item(item), count);
     }
     @Override public boolean has(int item, int count) { return story.bag.getOrDefault(item, 0) >= count || Goods.count(player, book.item(item)) >= Math.max(1, count); }
-    @Override public void shop(List<Integer> items) { goods = items; closeText(); shopWindow(); }
+    @Override public void shop(List<Integer> items) { battling = false; if (rushing) return; goods = items; closeText(); shopWindow(); }
 
     @Override public int partySize() { return Mons.HERE == null ? 0 : Mons.HERE.size(player); }
     @Override public int ableToFight() { return Mons.HERE == null ? 0 : Mons.HERE.able(player); }
     @Override public void heal() { if (Mons.HERE != null) Mons.HERE.heal(player); player.heal(player.getMaxHealth()); }
     @Override public int givePokemon(int species, int level, int item, boolean egg) {
         if (Mons.HERE == null) return 2;
+        spent = true;
         var held = item == 0 ? null : Goods.find(book.item(item));
         boolean room = Mons.HERE.size(player) < 6;
         if (!Mons.HERE.give(player, book.dex(species), level, held == null ? ItemStack.EMPTY : new ItemStack(held), null)) return 2;
@@ -867,6 +950,7 @@ public final class Adventure implements Stage {
     }
     @Override public void trade(int slot, Book.Trade t) {
         if (Mons.HERE == null) return;
+        spent = true;
         int level = 20;
         Mons.HERE.remove(player, slot);
         Mons.HERE.give(player, book.dex(t.gives()), level, ItemStack.EMPTY, t.nickname());
@@ -874,19 +958,23 @@ public final class Adventure implements Stage {
     @Override public void nickname(int slot, String name) { if (Mons.HERE != null) Mons.HERE.rename(player, slot, name); }
 
     @Override public void fight(Book.Trainer trainer) {
+        battling = true;
+        if (rushing) return;
         Script now = script;
         Someone s = now == null ? null : someone(story.var(Story.LAST_TALKED));
         closeText();
         if (Mons.HERE == null || !Mons.HERE.fight(player, book, trainer, s == null ? null : s.body, how -> over(now, how))) outcome = 4;
     }
     @Override public void fightWild(int species, int level, int item) {
+        battling = true;
+        if (rushing) return;
         Script now = script;
         closeText();
         if (dark) fade(false);
         if (Mons.HERE == null || !Mons.HERE.fightWild(player, book.dex(species), level, how -> over(now, how))) outcome = 4;
     }
     /** The battle is decided; the script hears of it once the battle has left the screen. */
-    private void over(Script which, int how) { if (which != null && which == script) outcome = how; }
+    private void over(Script which, int how) { battling = false; spent |= how == 1 || how == 7; if (which != null && which == script) outcome = how; }
     private int outcome;
 
     @Override public void whiteOut() {

@@ -11,6 +11,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -18,7 +19,10 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.ItemDisplayContext;
+import net.minecraft.world.item.ItemStack;
 
 /** Draws the people of Hoenn as little figures made out of the pixels of their own pictures. */
 final class ActorRenderer extends EntityRenderer<Actor> {
@@ -39,21 +43,54 @@ final class ActorRenderer extends EntityRenderer<Actor> {
 
     @Override public void render(Actor actor, float yaw, float partial, PoseStack pose, MultiBufferSource buffers, int light) {
         if (actor.hidden()) return;
-        Figure f = figure(actor.figure());
+        int id = actor.figure();
+        Integer pokemon = Looks.POKEMON.get(id);
+        if (pokemon != null && Looks.HERE != null) {
+            float high = Looks.HERE.draw(pokemon, actor, partial, pose, buffers, light);
+            if (high > 0) { if (actor.emote() > 0) emote(actor, pose, buffers, high + 0.35F); return; }
+        }
+        if (id == Looks.BALL && ball(actor, pose, buffers, light)) return;
+        Figure f = figure(id);
         if (f == null) return;
-        float walked = net.minecraft.util.Mth.lerp(partial, actor.walkedBefore, actor.walked), size = f.thing ? THING : PERSON;
-        int stride = (int) Math.floor(walked / 0.55F) & 3;
+        float walked = net.minecraft.util.Mth.lerp(partial, actor.walkedBefore, actor.walked), size = f.thing ? THING : f.parts.isEmpty() ? PERSON : 0.084F;
         boolean walking = actor.walked != actor.walkedBefore;
-        List<Figure.Quad> quads = f.poses.get(f.poses.size() < 3 || !walking || (stride & 1) == 0 ? 0 : stride == 1 ? 1 : 2);
         pose.pushPose();
         if (!f.thing) pose.mulPose(Axis.YP.rotationDegrees(switch (actor.direction()) { case 1 -> 180; case 2 -> -90; case 3 -> 90; default -> 0; }));
         pose.scale(size, size, size);
         pose.translate(-f.wide / 2F, 0, -f.wide / 2F);
         VertexConsumer out = buffers.getBuffer(RenderType.entityCutoutNoCull(WHITE));
-        PoseStack.Pose at = pose.last();
-        for (Figure.Quad q : quads) quad(out, at, q, light);
+        if (f.parts.isEmpty()) {
+            int stride = (int) Math.floor(walked / 0.55F) & 3;
+            for (Figure.Quad q : f.poses.get(f.poses.size() < 3 || !walking || (stride & 1) == 0 ? 0 : stride == 1 ? 1 : 2)) quad(out, pose.last(), q, light);
+        } else {
+            float swing = walking ? net.minecraft.util.Mth.sin(walked * 3.2F) * 0.7F : 0, breath = net.minecraft.util.Mth.sin((actor.tickCount + partial) * 0.07F) * 0.04F;
+            for (Figure.Part p : f.parts) {
+                pose.pushPose();
+                if (p.swing() != 0) {
+                    pose.translate(p.x(), p.y(), p.z());
+                    pose.mulPose(Axis.XP.rotation(p.swing() * swing));
+                    if (p.x() < f.wide / 2F - 5) pose.mulPose(Axis.ZP.rotation(-0.04F - breath));
+                    else if (p.x() > f.wide / 2F + 5) pose.mulPose(Axis.ZP.rotation(0.04F + breath));
+                    pose.translate(-p.x(), -p.y(), -p.z());
+                }
+                for (Figure.Quad q : p.quads()) quad(out, pose.last(), q, light);
+                pose.popPose();
+            }
+        }
         pose.popPose();
-        if (actor.emote() > 0) emote(actor, pose, buffers, f.high * size + 0.35F);
+        if (actor.emote() > 0) emote(actor, pose, buffers, (f.parts.isEmpty() ? f.high : f.tall) * size + 0.35F);
+    }
+
+    private static ItemStack ball;
+    /** Items lie around in Poke Balls. */
+    private static boolean ball(Actor actor, PoseStack pose, MultiBufferSource buffers, int light) {
+        if (ball == null) ball = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("cobblemon", "poke_ball")));
+        if (ball.isEmpty()) return false;
+        pose.pushPose();
+        pose.scale(2, 2, 2);
+        Minecraft.getInstance().getItemRenderer().renderStatic(ball, ItemDisplayContext.GROUND, light, OverlayTexture.NO_OVERLAY, pose, buffers, actor.level(), actor.getId());
+        pose.popPose();
+        return true;
     }
 
     private static void quad(VertexConsumer out, PoseStack.Pose at, Figure.Quad q, int light) {

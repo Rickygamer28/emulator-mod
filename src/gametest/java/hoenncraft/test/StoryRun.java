@@ -15,6 +15,7 @@ final class StoryRun {
         new Part("begin", 60, true, a -> a.startNow(false), null),
         new Part("people", 60, false, null, "tp @s 24 66 24 100 15"),
         new Part("person", 40, false, null, "tp @s 15 65 20 180 0"),
+        new Part("pokemon", 50, false, null, "tp @s 19 65 23 180 5"),
         new Part("talk", 50, false, a -> a.meet(1), null),
         new Part("talked", 60, true, null, null),
         new Part("question", 90, false, a -> a.meet(2), null),
@@ -22,6 +23,8 @@ final class StoryRun {
         new Part("gift", 100, true, a -> a.meet(5), null),
         new Part("ball", 80, true, a -> a.meet(4), null),
         new Part("grass", 260, false, null, "tp @s 9 66 26 200 20"),
+        new Part("quit", 20, false, a -> a.meet(2), null),
+        new Part("back", 70, false, a -> Adventure.forget(player(Minecraft.getInstance())), null),
         new Part("battle", 260, true, a -> a.meet(3), "tp @s 31 65 23 0 5"),
         new Part("won", 900, true, null, null),
         new Part("route", 120, false, null, "tp @s 43 65 17 -90 5"),
@@ -46,6 +49,13 @@ final class StoryRun {
                 HoennCraft.LOG.info("STORY {} screen {} at {}", name, mc.screen == null ? "none" : mc.screen.getClass().getSimpleName(), mc.player.position());
                 Screenshot.grab(mc.gameDirectory, "story_" + name + ".png", mc.getMainRenderTarget(), message -> { });
             }
+            if (part >= 0 && PARTS[part].name.equals("talk") && mc.screen != null) {
+                // No other key and no other window may take the text away.
+                for (int key : new int[] {258, 290, 73, 76}) mc.screen.keyPressed(key, 0, 0);
+                HoennCraft.LOG.info("STORY keys left {}", mc.screen == null ? "nothing" : mc.screen.getClass().getSimpleName());
+                mc.setScreen(null);
+            }
+            if (part >= 0) HoennCraft.LOG.info("STORY camera is {}", mc.getCameraEntity() == null ? "none" : mc.getCameraEntity().getType());
             ticks = 0;
             if (++part >= PARTS.length) return true;
             Part p = PARTS[part];

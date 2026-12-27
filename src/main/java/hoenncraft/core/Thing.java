@@ -12,7 +12,7 @@ import java.util.Map;
  * front is, that can be undone exactly: the front stands up and the rest becomes the top.
  */
 class Thing {
-    enum Form { FLAT, WALL, THIN, STAND, ROUND, BOX }
+    enum Form { FLAT, WALL, THIN, STAND, ROUND, BOX, SEAT }
     record Spot(int x, int z, int level) { }
 
     /** Size in tiles, and the joined picture in pixels. */
@@ -338,6 +338,7 @@ class Thing {
         else if (form == Form.WALL) relief();
         else if (form == Form.THIN) stand();
         else if (form == Form.STAND || form == Form.ROUND) inflate();
+        else if (form == Form.SEAT) seat();
         else if (form == Form.BOX) solid();
         return finish();
     }
@@ -531,6 +532,49 @@ class Thing {
             }
         }
     }
+    /** Where a chair has its back: 'w', 'e' or 'n', or 0 for a stool. */
+    char chair() {
+        if (wide != 1 || deep != 1) return 0;
+        int top = first(), size = last() - top, a = left(top + size / 2), b = right(top + size / 2);
+        if (a < 0 || size < 10) return 0;
+        int[] tops = new int[16];
+        for (int x = 0; x < 16; x++) { tops[x] = 16; for (int y = 15; y >= 0; y--) if (drawn(x, y)) tops[x] = y; }
+        int high = 0, lowLeft = 0, lowRight = 0;
+        for (int x = 0; x < 16; x++) if (tops[x] <= top + 1) high++;
+        for (int x = 0; x < 8; x++) { if (tops[x] <= top + 1) lowLeft++; if (tops[15 - x] <= top + 1) lowRight++; }
+        if (high <= 6 && lowLeft > 0 && lowRight == 0) return 'w';
+        if (high <= 6 && lowRight > 0 && lowLeft == 0) return 'e';
+        // Seen from the front: a dark line runs across between the back and the seat.
+        for (int y = top + 3; y < top + size - 3; y++) if (left(y) >= 0 && right(y) - left(y) >= 9 && ink(left(y), right(y), y)) return 'n';
+        return 0;
+    }
+    /** Four legs, a cushion and a back, in the chair's own colours. */
+    private void seat() {
+        Map<Integer, Integer> count = new java.util.HashMap<>();
+        for (int c : px) if (c != 0 && !Pixels.isInk(c)) count.merge(c, 1, Integer::sum);
+        List<Integer> all = new ArrayList<>(count.keySet());
+        all.sort((p, q) -> count.get(q) - count.get(p));
+        int cloth = all.isEmpty() ? 0xFF808080 : all.get(0), shade = all.size() > 1 && count.get(all.get(1)) * 5 > count.get(cloth) ? all.get(1) : cloth;
+        if (light(shade) > light(cloth)) { int c = cloth; cloth = shade; shade = c; }
+        int[] soft = Pixels.flat(cloth), side = Pixels.flat(shade), wood = Pixels.flat(0xFF4A4A5E);
+        for (int k = 0; k < 4; k++) { int x = k % 2 == 0 ? 3 : 11, z = k < 2 ? 3 : 11; block(x, x + 2, 0, 4, z, z + 2, wood, wood); }
+        block(3, 13, 4, 7, 3, 13, soft, side);
+        switch (chair()) {
+            case 'w' -> block(3, 5, 7, 14, 3, 13, soft, side);
+            case 'e' -> block(11, 13, 7, 14, 3, 13, soft, side);
+            default -> block(3, 13, 7, 14, 3, 5, soft, side);
+        }
+    }
+    private void block(int x0, int x1, int y0, int y1, int z0, int z1, int[] top, int[] side) {
+        int[] all = {0, 0, 16, 16};
+        emit("up", x0, x1, y1, y1, z0, z1, 0, 0, 0, all.clone(), top);
+        emit("down", x0, x1, y0, y0, z0, z1, 0, 0, 0, all.clone(), side);
+        emit("south", x0, x1, y0, y1, z1, z1, 0, 0, 0, all.clone(), side);
+        emit("north", x0, x1, y0, y1, z0, z0, 0, 0, 0, all.clone(), side);
+        emit("west", x0, x0, y0, y1, z0, z1, 0, 0, 0, all.clone(), side);
+        emit("east", x1, x1, y0, y1, z0, z1, 0, 0, 0, all.clone(), side);
+    }
+
     private void slab(String face, int x0, int x1, int t, int z0, int z1, int y) {
         for (int z = z0; z < z1; ) {
             int end = Math.min(z1, (z / 16 + 1) * 16);

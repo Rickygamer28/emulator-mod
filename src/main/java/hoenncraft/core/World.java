@@ -278,6 +278,15 @@ public final class World {
                 if (m.index(lx, lz) >= 0 && m.raised[m.index(lx, lz)]) c[top] = cleared(m, lx, lz, sx, sz);
                 else c[top] = ground(m, m.index(lx, lz) >= 0 && m.bare[m.index(lx, lz)] ? m.plain() : id, sx, sz);
                 if (m.index(lx, lz) < 0) return;
+                int climb = m.stairs(lx, lz);
+                if (climb != 0) {
+                    int[] over = m.wallPicture(lx, lz - 1);
+                    c[top + 4] = lintel(over, sx);
+                    steps(c, m, id, climb, false, sx, sz, top);
+                    if (corner) Stairs.frame(over).forEach((spot, piece) -> c[top + 1 + spot.level() * 2] = art.block(Art.Family.OVER, piece));
+                    if (climb > 0) c[top] = ground(m, m.floorUnder(lx, lz), sx, sz);
+                    return;
+                }
                 pieces(c, m, m.index(lx, lz), sx, sz, top, Art.Family.OVER, false);
                 House above = m.canopy[m.index(lx, lz)];
                 if (corner && above != null) for (int level = 0; level < 24 && top + 1 + level * 2 < HEIGHT; level++) {
@@ -286,6 +295,19 @@ public final class World {
                 }
             }
         }
+    }
+
+    /** Real steps through the opening of a wall. Going down, they need a hole in the floor. */
+    private void steps(String[] c, GameMap m, int id, int climb, boolean further, int sx, int sz, int top) {
+        if (climb < 0) c[top] = c[top - 1] = null;
+        if (sx == 0 && sz == 0) Stairs.of(m.picture(id)).steps(climb > 0, further).forEach((spot, piece) -> c[top + 1 + spot.level() * 2] = art.block(Art.Family.OVER, piece));
+        if (climb < 0) barrier(c, top - 1, top);
+        if (further) barrier(c, top + 1, top + 3);
+    }
+    /** The full block of wall above an opening. */
+    private String lintel(int[] wall, int sx) {
+        int[] px = Pixels.unblack(wall), cap = Pixels.flat(px[8]);
+        return solid(new Art.Skin(Pixels.quarter(px, sx, 0), cap, cap, cap, cap));
     }
 
     private void sea(String[] c, GameMap m, int id, int sx, int sz) {
@@ -335,7 +357,13 @@ public final class World {
 
     /** The back wall of a room: its two rows of tiles stand on top of each other. */
     private void wall(String[] c, GameMap m, int x, int z, int sx, int sz, int top) {
-        int first = z - m.wallRow(x, z);
+        int first = z - m.wallRow(x, z), climb = m.stairs(x, first + 1);
+        if (climb != 0 && z == first) {
+            c[top] = ground(m, m.plain(), sx, sz);
+            c[top + 4] = lintel(m.wallPicture(x, first), sx);
+            steps(c, m, m.id[m.index(x, first + 1)], climb, true, sx, sz, top);
+            return;
+        }
         // Behind a doorway or a flight of stairs the wall shows what the game draws in the opening.
         boolean whole = m.isWall(x, first + 1), two = whole || m.isWarpCell(x, first + 1);
         int[] low = Pixels.unblack(whole ? m.wallPicture(x, first + 1) : two ? m.picture(m.id[m.index(x, first + 1)]) : m.wallPicture(x, first)), high = Pixels.unblack(m.wallPicture(x, first));

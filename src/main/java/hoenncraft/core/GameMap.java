@@ -539,10 +539,65 @@ public final class GameMap {
         for (int i = 0; i < 16; i++) { if (px[i] != 0) touch++; for (int y = 13; y < 16; y++) if (px[y * 16 + i] != 0) low++; }
         return touch >= 2 && low <= 4;
     }
+    /** Beds: you can walk onto the pillow, but it belongs to the bed all the same. */
+    private boolean[] bed;
+    boolean isBed(int x, int z) {
+        if (bed == null) {
+            boolean[] all = new boolean[kind.length];
+            if (inside()) for (int i = 0; i < all.length; i++) if (behaviour[i] == Behaviour.BED && !blocked[i])
+                for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) {
+                    int j = index(i % width + dx, i / width + dz);
+                    if (j >= 0 && !isWall(j % width, j / width) && !isWarpCell(j % width, j / width) && Pixels.solid(besidesFloor(id[j], false)) >= 10) all[j] = true;
+                }
+            bed = all;
+        }
+        int i = index(x, z);
+        return i >= 0 && bed[i];
+    }
+    /** A chair in the open: it does not reach the next cell, and it is not a pattern that the floor repeats. */
+    boolean isSeat(int x, int z) {
+        int i = index(x, z);
+        if (i < 0 || !inside() || !walkable(x, z) || isWarpCell(x, z) || isBed(x, z) || Pixels.solid(overhead(id[i])) > 0) return false;
+        return seats.computeIfAbsent(id[i], t -> {
+            int[] px = besidesFloor(t, true);
+            int n = Pixels.solid(px), ink = Pixels.ink(px), uses = 0, x0 = 16, x1 = -1, y0 = 16, y1 = -1;
+            for (int j : id) if (j == t) uses++;
+            int[] side = new int[4];
+            for (int k = 0; k < 16; k++) { if (px[k] != 0) side[0]++; if (px[240 + k] != 0) side[1]++; if (px[k * 16] != 0) side[2]++; if (px[k * 16 + 15] != 0) side[3]++; }
+            for (int k = 0; k < 256; k++) if (px[k] != 0) { x0 = Math.min(x0, k & 15); x1 = Math.max(x1, k & 15); y0 = Math.min(y0, k >> 4); y1 = Math.max(y1, k >> 4); }
+            return n >= 70 && n <= 215 && ink >= 14 && ink * 10 <= n * 7 && uses <= 14 && side[0] <= 7 && side[1] <= 12 && side[2] <= 9 && side[3] <= 9 && x1 - x0 >= 9 && y1 - y0 >= 10;
+        });
+    }
+    private final Map<Integer, Boolean> seats = new HashMap<>();
+    /** A whole tile without the floor that shows around the edges. @param any also a rug that only lies here */
+    private int[] besidesFloor(int tile, boolean any) {
+        int[] px = picture(tile).clone();
+        Set<Integer> floor = new HashSet<>();
+        for (int c : picture(plain)) if (!Pixels.isInk(c)) floor.add(c);
+        if (any) {
+            Map<Integer, Integer> edge = new HashMap<>();
+            for (int k = 0; k < 16; k++) for (int q : new int[] {k, 240 + k, k * 16, k * 16 + 15}) edge.merge(px[q], 1, Integer::sum);
+            edge.forEach((c, n) -> { if (n >= 9 && !Pixels.isInk(c)) floor.add(c); });
+        }
+        ArrayDeque<Integer> queue = new ArrayDeque<>();
+        for (int k = 0; k < 16; k++) for (int q : new int[] {k, 240 + k, k * 16, k * 16 + 15}) if (floor.contains(px[q])) { px[q] = 0; queue.add(q); }
+        while (!queue.isEmpty()) {
+            int q = queue.poll(), x = q & 15, y = q >> 4;
+            for (int[] d : new int[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                int a = x + d[0], b = y + d[1];
+                if (a >= 0 && b >= 0 && a < 16 && b < 16 && px[b * 16 + a] != 0 && floor.contains(px[b * 16 + a])) { px[b * 16 + a] = 0; queue.add(b * 16 + a); }
+            }
+        }
+        Pixels.crumbs(px);
+        return px;
+    }
+
     /** What stands on a cell that you can walk on: the foot of a desk against the wall, a chair or a cushion. */
     int[] onFloor(int x, int z) {
         int i = index(x, z);
+        if (i >= 0 && walkable(x, z) && isBed(x, z)) return besidesFloor(id[i], false);
         if (!inside() || i < 0 || !walkable(x, z) || isWarpCell(x, z) || Pixels.solid(overhead(id[i])) > 0) return null;
+        if (isSeat(x, z)) return besidesFloor(id[i], true);
         int[] px = onFloor.computeIfAbsent(id[i], t -> {
             int[] p = cutout(t);
             int n = Pixels.solid(p), ink = Pixels.ink(p);
@@ -571,6 +626,12 @@ public final class GameMap {
     /** The floor as it looks with the object taken away: its own shadows stay, and the rest is filled in from beside it. */
     int[] floorPicture(int x, int z) {
         int i = index(x, z);
+        if (isSeat(x, z)) {
+            // The rug under a chair is the rug around it.
+            int[] seat = besidesFloor(id[i], true), rug = picture(id[i]).clone();
+            for (int p = 0; p < 256; p++) if (seat[p] != 0) rug[p] = 0;
+            return Pixels.fill(rug);
+        }
         int[] fill = floor(floorUnder(x, z)), over = overhead(id[i]);
         if (shown == null || shown[i] == null) return fill;
         int[] own = picture(id[i]), out = fill.clone();
@@ -883,9 +944,10 @@ public final class GameMap {
                 int nx = x + d[0], nz = z + d[1], j = index(nx, nz);
                 if (j < 0 || seen[j] || Math.abs(nx - startX) > 12 || Math.abs(nz - startZ) > 14 || !isMass(j) || house[j] != null) continue;
                 // Signs and letterboxes stand by themselves; a shop's lettering has wall on both sides.
-                if (text[j] != null && !isDoor(nx, nz) && (!isMass(index(nx - 1, nz)) || !isMass(index(nx + 1, nz)))) continue;
+                boolean lettering = text[j] != null && lettering(nx, nz);
+                if (text[j] != null && !lettering && !isDoor(nx, nz) && (!isMass(index(nx - 1, nz)) || !isMass(index(nx + 1, nz)))) continue;
                 int a = d[0] + d[1] > 0 ? i : j, b = a == i ? j : i;
-                if (!finder.together(this, cutout(id[a]), cutout(id[b]), a % width, a / width, d[1] != 0, true)) continue;
+                if (!lettering && !finder.together(this, cutout(id[a]), cutout(id[b]), a % width, a / width, d[1] != 0, true)) continue;
                 seen[j] = true;
                 queue.add(j);
             }
@@ -894,6 +956,17 @@ public final class GameMap {
         if (!underground()) trimCliffs(cells, start);
         fill(cells);
         return cells;
+    }
+
+    /** The name on a shop: a sign in line with the wall, right below another full tile. Signposts have open ground on both sides. */
+    private boolean lettering(int x, int z) {
+        if (!isMass(index(x, z - 1)) || Pixels.solid(cutout(id[index(x, z - 1)])) < 200) return false;
+        for (int d : new int[] {-1, 1}) for (int n = 1; n <= 3; n++) {
+            int j = index(x + d * n, z);
+            if (j < 0 || !isMass(j) && !isDoor(x + d * n, z) || !isMass(index(x + d * n, z - 1))) break;
+            if (text[j] == null) return Pixels.solid(cutout(id[j])) >= 120 || isDoor(x + d * n, z);
+        }
+        return false;
     }
 
     /** A roof that has nothing in common with the wall below it, yet is exactly as wide and lies right on top. */
@@ -992,6 +1065,13 @@ public final class GameMap {
         int i = index(x, z);
         return i >= 0 && wallRow(x, z) >= 0;
     }
+    /** Which way the stairs at a cell go: 1 up, -1 down, 0 when there are none. */
+    int stairs(int x, int z) {
+        int i = index(x, z);
+        if (i < 0 || !inside() || behaviour[i] != Behaviour.CAVE_DOOR || !isWall(x, z - 1) || wallRow(x, z - 1) != 0) return 0;
+        return Stairs.direction(picture(id[i]));
+    }
+
     /** 0 for the upper row of a wall, 1 for the lower one, -1 where there is no wall. */
     int wallRow(int x, int z) {
         int i = index(x, z);

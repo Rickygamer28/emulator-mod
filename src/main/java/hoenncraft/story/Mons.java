@@ -39,6 +39,8 @@ interface Mons {
     int knows(ServerPlayer player, int move);
     boolean teach(ServerPlayer player, int slot, int move);
     void openStorage(ServerPlayer player);
+    /** Professor Birch hands out the first Pokemon, so Cobblemon need not offer one. */
+    void noStarter(ServerPlayer player);
 
     /** Ends with 1 won, 2 lost, 4 ran, 7 caught. @return false when the battle could not start */
     boolean fight(ServerPlayer player, Book book, Book.Trainer trainer, LivingEntity body, IntConsumer end);

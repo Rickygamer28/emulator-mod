@@ -63,7 +63,9 @@ public final class HoennCraft {
 
     private static final ResourceLocation PACE = ResourceLocation.fromNamespaceAndPath(ID, "hoenn_pace");
     /** Goes up whenever Hoenn is laid out differently, so that worlds made by older versions get rebuilt. */
-    private static final int LAYOUT = 12;
+    private static final int LAYOUT = 13;
+    /** The first layout in which every map already lay where it lies now; from there on nobody has to be moved. */
+    private static final int SAME_PLACES = 12;
 
     // Names of the notes kept on each player.
     private static final String HOME = "hoenncraft_home", LAST_WARP = "hoenncraft_last_warp", WAITING = "hoenncraft_waiting", LAID_OUT = "hoenncraft_layout";
@@ -228,7 +230,9 @@ public final class HoennCraft {
         if (world == null) {
             player.sendSystemMessage(Component.literal(GameFile.problem()));
             leave(player);
-        } else if (player.getPersistentData().getInt(LAID_OUT) != LAYOUT) {
+        } else if (player.getPersistentData().getInt(LAID_OUT) >= SAME_PLACES) {
+            player.getPersistentData().putInt(LAID_OUT, LAYOUT);
+        } else {
             send(player, player.serverLevel(), world.start());
             player.sendSystemMessage(Component.literal("Hoenn was rebuilt by the new version, so you are back in Littleroot."));
         }

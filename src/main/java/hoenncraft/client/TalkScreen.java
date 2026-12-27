@@ -16,7 +16,8 @@ final class TalkScreen extends Screen {
     private final List<String> pages = new ArrayList<>();
     private int page, letters, selected, scroll;
     private List<String> answers = List.of();
-    private boolean cancel, told;
+    private boolean extra, told;
+    private static final List<String> LEAVING = List.of("NO", "EXIT", "CANCEL", "QUIT", "LOG OFF", "JUST LOOK AROUND");
 
     TalkScreen(String text) {
         super(Component.literal(""));
@@ -32,11 +33,16 @@ final class TalkScreen extends Screen {
     }
     void ask(String text, List<String> answers, boolean cancel) {
         if (!text.isEmpty()) { say(text); told = true; page = Math.max(0, pages.size() - 1); letters = 9999; }
-        this.answers = answers;
-        this.cancel = cancel;
+        // A question only goes away by answering it, so leaving is an answer like the others.
+        boolean leave = cancel && !answers.isEmpty() && !LEAVING.contains(answers.get(answers.size() - 1).toUpperCase(java.util.Locale.ROOT));
+        this.answers = new ArrayList<>(answers);
+        if (leave) this.answers.add("Cancel");
+        extra = leave;
         selected = scroll = 0;
     }
 
+    /** Only the story closes this, not other mods or keys. */
+    @Override public void onClose() { if (StoryClient.open != this) super.onClose(); }
     @Override public boolean isPauseScreen() { return false; }
     @Override public boolean shouldCloseOnEsc() { return false; }
     @Override public void renderBackground(GuiGraphics g, int x, int y, float partial) { }
@@ -54,6 +60,7 @@ final class TalkScreen extends Screen {
         Net.reply("read", 0, "");
     }
     private void choose(int n) {
+        if (extra && n == answers.size() - 1) n = -1;
         answers = List.of();
         minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK.value(), 1.2F, 0.3F));
         Net.reply("answer", n, "");
@@ -110,11 +117,11 @@ final class TalkScreen extends Screen {
         return true;
     }
     @Override public boolean keyPressed(int key, int scan, int mods) {
-        if (key == 256) { if (asking()) { if (cancel) choose(-1); } else next(); return true; } // Escape
+        if (key == 256) { if (!asking()) next(); return true; } // Escape
         if (key == 32 || key == 257 || key == 335 || key == 69 || key == 90) { next(); return true; }
         if (asking() && (key == 264 || key == 83)) { selected = (selected + 1) % answers.size(); follow(); return true; }
         if (asking() && (key == 265 || key == 87)) { selected = (selected + answers.size() - 1) % answers.size(); follow(); return true; }
-        return false;
+        return true; // no other key may take the text away
     }
     private void follow() { scroll = Math.max(Math.min(scroll, selected), selected - rows() + 1); }
     @Override public boolean mouseScrolled(double x, double y, double dx, double dy) { scroll = Math.max(0, Math.min(answers.size() - rows(), scroll - (int) Math.signum(dy))); return true; }

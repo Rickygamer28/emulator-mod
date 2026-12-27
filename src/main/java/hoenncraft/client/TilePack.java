@@ -145,7 +145,7 @@ final class TilePack implements PackResources {
     }
 
     private static String model(Piece piece, Function<int[], String> textures) {
-        StringBuilder s = new StringBuilder("{\"ambientocclusion\":false,\"textures\":{\"particle\":\"#t0\"");
+        StringBuilder s = new StringBuilder("{\"ambientocclusion\":false,").append(piece.textures().stream().anyMatch(t -> { for (int c : t) if (c >>> 24 == 0) return true; return false; }) ? "\"render_type\":\"minecraft:cutout\"," : "").append("\"textures\":{\"particle\":\"#t0\"");
         for (int i = 0; i < piece.textures().size(); i++) s.append(",\"t").append(i).append("\":\"").append(textures.apply(piece.textures().get(i))).append('"');
         return s.append("},\"elements\":[").append(piece.placedElements()).append("]}").toString();
     }

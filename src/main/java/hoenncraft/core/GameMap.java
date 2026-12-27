@@ -95,6 +95,7 @@ public final class GameMap {
         bare = new boolean[n];
         raised = new boolean[n];
         adopted = new boolean[n];
+        niche = new boolean[n];
         middle = new boolean[n];
         wallFace = new int[n][];
         canopy = new House[n];
@@ -223,6 +224,8 @@ public final class GameMap {
         return even >= 6 && even < 16;
     }
 
+    /** The plain wallpaper of a row, for the ends of a wall. */
+    int[] bareWall(int row, int[] otherwise) { return plainWall[row] == null ? otherwise : Pixels.unblack(plainWall[row]); }
     /** The wall as it looks behind furniture. */
     int[] wallPicture(int x, int z) {
         int i = index(x, z);
@@ -457,6 +460,7 @@ public final class GameMap {
                 int[] px = clean(id[i], picture(id[i]), false).clone();
                 for (int p = 0; p < 256; p++) if (floor.contains(px[p])) px[p] = 0;
                 Pixels.crumbs(px);
+                enclosed(px, picture(id[i]));
                 int n = Pixels.solid(px);
                 if (n < 12 || n > 230) continue;
                 int[] touch = new int[4], drawn = new int[4];
@@ -471,6 +475,11 @@ public final class GameMap {
                 }
                 boolean joins = false, open = false;
                 for (int d = 0; d < 4; d++) { joins |= touch[d] >= 4 && touch[d] * 10 >= drawn[d] * 4; }
+                // The legs and drawers of a desk, below the dark line where its top ends.
+                int over = index(x, z - 1);
+                int lowest = 0;
+                for (int p = 0; p < 256; p++) if (px[p] != 0) lowest = p >> 4;
+                if (!joins && lowest < 9 && over >= 0 && blocked[over] && content[over] != null && Finder.seam(content[over], px, true) == 1) { joins = true; touch[2] = 16; }
                 // Whatever runs on into plain floor is a pattern on that floor.
                 for (int d = 0; d < 4; d++) {
                     int j = index(x + (d == 0 ? -1 : d == 1 ? 1 : 0), z + (d == 2 ? -1 : d == 3 ? 1 : 0));
@@ -482,6 +491,28 @@ public final class GameMap {
                 more = true;
             }
         }
+    }
+    /** What an outline closes in belongs to the object, even in a colour of the floor. */
+    private static void enclosed(int[] px, int[] full) {
+        boolean[] out = new boolean[256];
+        ArrayDeque<Integer> queue = new ArrayDeque<>();
+        for (int k = 0; k < 16; k++) for (int q : new int[] {k, 240 + k, k * 16, k * 16 + 15}) if (px[q] == 0 && !out[q]) { out[q] = true; queue.add(q); }
+        while (!queue.isEmpty()) {
+            int q = queue.poll();
+            for (int d : new int[] {1, -1, 16, -16}) {
+                int j = q + d;
+                if (j < 0 || j > 255 || Math.abs(d) == 1 && j / 16 != q / 16 || out[j] || px[j] != 0) continue;
+                out[j] = true;
+                queue.add(j);
+            }
+        }
+        for (int p = 0; p < 256; p++) if (!out[p] && px[p] == 0) px[p] = full[p];
+    }
+    /** Cells at the foot of a wall where furniture stands in a recess, so that it can be as deep as it should be. */
+    final boolean[] niche;
+    /** One bare strip between two pieces of furniture belongs to the recess. */
+    void fillNiches() {
+        for (int i = 1; i + 1 < niche.length; i++) if (!niche[i] && i % width > 0 && i % width < width - 1 && niche[i - 1] && niche[i + 1] && wallRow(i % width, i / width) == 1 && blocked[i]) niche[i] = true;
     }
     /** Cells you can walk on that hold the edge of an object beside them. */
     final boolean[] adopted;
@@ -564,10 +595,26 @@ public final class GameMap {
         int i = index(x, z);
         return i >= 0 && bed[i];
     }
+    /** How many of the 36 pixels in the middle are drawn. */
+    private static int middle(int[] px) { int n = 0; for (int y = 6; y < 12; y++) for (int x = 5; x < 11; x++) if (px[y * 16 + x] != 0) n++; return n; }
+    /** Does the picture just carry on from the furniture behind this cell? */
+    private boolean goesOn(int x, int z) {
+        int above = index(x, z - 1), n = 0;
+        if (above < 0 || !blocked[above]) return false;
+        int[] up = picture(id[above]), own = picture(id[index(x, z)]), floor = picture(plain);
+        for (int k = 0; k < 16; k++) {
+            int c = own[k];
+            if (Pixels.isInk(c) || Pixels.isInk(up[240 + k]) || !Pixels.close(c, up[240 + k], 30)) continue;
+            boolean known = false;
+            for (int f : floor) known |= f == c;
+            if (!known) n++;
+        }
+        return n >= 6;
+    }
     /** A chair in the open: it does not reach the next cell, and it is not a pattern that the floor repeats. */
     boolean isSeat(int x, int z) {
         int i = index(x, z);
-        if (i < 0 || !inside() || !walkable(x, z) || isWarpCell(x, z) || isBed(x, z) || Pixels.solid(overhead(id[i])) > 0) return false;
+        if (i < 0 || !inside() || !walkable(x, z) || isWarpCell(x, z) || isBed(x, z) || Pixels.solid(overhead(id[i])) > 0 || goesOn(x, z)) return false;
         return seats.computeIfAbsent(id[i], t -> {
             int[] px = besidesFloor(t, true);
             int n = Pixels.solid(px), ink = Pixels.ink(px), uses = 0, x0 = 16, x1 = -1, y0 = 16, y1 = -1;
@@ -575,7 +622,7 @@ public final class GameMap {
             int[] side = new int[4];
             for (int k = 0; k < 16; k++) { if (px[k] != 0) side[0]++; if (px[240 + k] != 0) side[1]++; if (px[k * 16] != 0) side[2]++; if (px[k * 16 + 15] != 0) side[3]++; }
             for (int k = 0; k < 256; k++) if (px[k] != 0) { x0 = Math.min(x0, k & 15); x1 = Math.max(x1, k & 15); y0 = Math.min(y0, k >> 4); y1 = Math.max(y1, k >> 4); }
-            return n >= 70 && n <= 215 && ink >= 14 && ink * 10 <= n * 7 && uses <= 14 && side[0] <= 7 && side[1] <= 12 && side[2] <= 9 && side[3] <= 9 && x1 - x0 >= 9 && y1 - y0 >= 10;
+            return n >= 70 && n <= 215 && ink >= 14 && ink * 10 <= n * 7 && uses <= 14 && side[0] <= 7 && side[1] <= 12 && side[2] <= 9 && side[3] <= 9 && x1 - x0 >= 9 && y1 - y0 >= 10 && middle(px) >= 33;
         });
     }
     private final Map<Integer, Boolean> seats = new HashMap<>();

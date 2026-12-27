@@ -12,7 +12,7 @@ public record Piece(String elements, List<int[]> textures) {
         int at = elements.lastIndexOf('@');
         if (at < 0) return elements;
         int slot = elements.charAt(at + 1) - '0', dx = (slot >> 1) * 16, dz = (slot & 1) * 16, dy = elements.endsWith("d") ? 16 : 0;
-        return java.util.regex.Pattern.compile("(\"(?:from|to)\":\\[)(-?\\d+),(-?\\d+),(-?\\d+)").matcher(elements.substring(0, at))
+        return java.util.regex.Pattern.compile("(\"(?:from|to|origin)\":\\[)(-?\\d+),(-?\\d+),(-?\\d+)").matcher(elements.substring(0, at))
             .replaceAll(m -> m.group(1) + (Integer.parseInt(m.group(2)) - dx) + "," + (Integer.parseInt(m.group(3)) - dy) + "," + (Integer.parseInt(m.group(4)) - dz));
     }
 

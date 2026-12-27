@@ -44,7 +44,7 @@ final class Finder {
         Set<Integer> layouts = new HashSet<>();
         for (GameMap m : maps) if (layouts.add(m.layout)) count(m);
         for (GameMap m : maps) m.sort(this);
-        for (GameMap m : maps) find(m);
+        for (GameMap m : maps) { find(m); m.fillNiches(); }
     }
 
     private static long pair(int a, int b, boolean down) { return ((long) a * 0x9E3779B1L ^ (long) b * 0x85EBCA6BL << 7) << 1 | (down ? 1 : 0); }
@@ -62,6 +62,30 @@ final class Finder {
      * Do two neighbouring tiles belong to the same thing?
      * @param building parts of a building may also meet along a horizontal outline, such as the edge of its roof
      */
+    /**
+     * What the pixels on both sides of a cell border say about furniture: 1 one thing, 0 two things, -1 not clear.
+     * Everything indoors has a dark outline, so a surface that carries on is one thing, and a line across ends it.
+     */
+    static int seam(int[] a, int[] b, boolean down) {
+        int on = 0, inkA = 0, inkB = 0, drawnA = 0, drawnB = 0, a0 = 16, a1 = -1, b0 = 16, b1 = -1;
+        for (int i = 0; i < 16; i++) {
+            int p = down ? a[240 + i] : a[i * 16 + 15], q = down ? b[i] : b[i * 16];
+            if (p != 0) { drawnA++; a0 = Math.min(a0, i); a1 = i; if (Pixels.isInk(p)) inkA++; }
+            if (q != 0) { drawnB++; b0 = Math.min(b0, i); b1 = i; if (Pixels.isInk(q)) inkB++; }
+            if (p != 0 && q != 0 && !Pixels.isInk(p) && !Pixels.isInk(q) && Pixels.close(p, q, 48)) on++;
+        }
+        if (drawnA < 2 || drawnB < 2) return -1;
+        if (on >= 4) return 1;
+        if (!down) return inkA >= drawnA * 0.8 && inkA >= 5 || inkB >= drawnB * 0.8 && inkB >= 5 ? 0 : -1;
+        // Both edges carry on downwards, so it is as wide below as above.
+        boolean same = Math.abs(a0 - b0) <= 1 && Math.abs(a1 - b1) <= 1, closedA = inkA >= drawnA * 0.8, closedB = inkB >= drawnB * 0.8;
+        if (!closedA && !closedB && same) return 1;
+        // One dark line lies between a top and its front, or between two shelves; two of them are two outlines.
+        if (closedA && !closedB && drawnA >= 6) return same && Pixels.isInk(b[b0]) && Pixels.isInk(b[b1]) ? 1 : same ? -1 : 0;
+        if (closedB && !closedA && same && drawnB >= 6) return 1;
+        return closedA && !same && drawnA >= 6 ? 0 : -1;
+    }
+
     boolean together(GameMap m, int[] a, int[] b, int ax, int az, boolean down, boolean building) {
         int both = 0, same = 0, line = 0;
         for (int i = 0; i < 16; i++) {
@@ -77,6 +101,10 @@ final class Finder {
         if (down && !building && m.walkable(ax, az) && !m.walkable(ax, az + 1) && !m.stoodOn(ax, az)) return true;
         // What stands on the wall behind a counter is not part of the counter.
         if (down && !building && m.behindCounter(ax, az)) return false;
+        if (m.inside() && !building) {
+            int seam = seam(a, b, down);
+            if (seam >= 0) return seam == 1;
+        }
         // The foot of a desk or a shelf on the floor in front of it.
         if (down && !building && !m.walkable(ax, az) && m.stoodOn(ax, az + 1) && m.isFoot(ax, az + 1)) return true;
         // A chair in front of a desk is a thing of its own.
@@ -128,6 +156,8 @@ final class Finder {
         }
         m.sweep(content);
         if (m.inside()) m.shown = content;
+        feet = new int[content.length][];
+        if (m.inside()) for (int i = m.width; i < content.length; i++) if (content[i] != null && content[i - m.width] != null) { part(content, i); if (feet[i] == null && m.walkable(i % m.width, i / m.width) && !m.walkable(i % m.width, i / m.width - 1)) pushed(content, i); }
         boolean[] done = new boolean[content.length];
         for (int s = 0; s < content.length; s++) {
             if (content[s] == null || done[s]) continue;
@@ -147,10 +177,51 @@ final class Finder {
         }
     }
 
+    /** The upper halves of cells where one thing ends and the next begins. */
+    private int[][] feet;
+    private void part(int[][] content, int i) {
+        int[] px = content[i];
+        int top = 0, gap = -1;
+        for (int y = 0; y < 14 && gap < 0; y++) {
+            int n = 0;
+            for (int x = 0; x < 16; x++) if (px[y * 16 + x] != 0) n++;
+            if (n >= 4) top++; else if (n == 0 && top > 0 && top == y) gap = y; else if (n == 0) return;
+        }
+        if (gap < 2) return;
+        int below = 0;
+        for (int p = gap * 16; p < 256; p++) if (px[p] != 0) below++;
+        if (below < 24) return;
+        feet[i] = px.clone();
+        content[i] = px.clone();
+        for (int p = 0; p < 256; p++) if (p < gap * 16) content[i][p] = 0; else feet[i][p] = 0;
+    }
+
+    /** A chair pushed under a desk: below the legs begins an outline of its own. */
+    private void pushed(int[][] content, int i) {
+        int[] px = content[i];
+        for (int y = 2; y < 8; y++) for (int x = 0; x < 9; x++) {
+            int run = 0, open = 0;
+            while (x + run < 16 && ink(px[y * 16 + x + run])) run++;
+            if (run < 7 || run > 14) { x += run; continue; }
+            for (int k = x + 1; k < x + run - 1; k++) if (px[(y - 1) * 16 + k] == 0 || !ink(px[(y - 1) * 16 + k])) open++;
+            int below = 0;
+            for (int p = y * 16; p < 256; p++) if (px[p] != 0 && (p & 15) >= x && (p & 15) <= x + run + 1) below++;
+            if (open < run - 3 || below < 60) return;
+            int[] foot = px.clone(), own = px.clone();
+            for (int p = 0; p < 256; p++) if (p >= y * 16 && (p & 15) >= x && (p & 15) <= x + run + 1) foot[p] = 0; else own[p] = 0;
+            content[i] = own;
+            feet[i] = foot;
+            return;
+        }
+    }
+
     private void link(GameMap m, int[][] content, boolean[] done, ArrayDeque<Integer> queue, int a, int b, int from, boolean down) {
         int other = a == from ? b : a;
         boolean bedA = m.isBed(a % m.width, a / m.width), bedB = m.isBed(b % m.width, b / m.width);
-        if (bedA != bedB || m.isSeat(a % m.width, a / m.width) || m.isSeat(b % m.width, b / m.width)) return;
+        if (bedA != bedB) return;
+        // A chair is a thing of its own, unless it is really the lower half of what stands behind it.
+        boolean chair = m.isSeat(a % m.width, a / m.width) || m.isSeat(b % m.width, b / m.width);
+        if (chair && (!down || content[a] == null || content[b] == null || seam(content[a], content[b], true) != 1 || !m.isSeat(b % m.width, b / m.width) || m.walkable(a % m.width, a / m.width))) return;
         if (content[other] == null || done[other] || !bedA && !together(m, content[a], content[b], a % m.width, a / m.width, down, false)) return;
         done[other] = true;
         queue.add(other);
@@ -175,15 +246,19 @@ final class Finder {
             for (int i : cells) if (!m.stoodOn(i % m.width, i / m.width)) return;
             if (cells.size() > 2 || x1 > x0) return;
         }
-        int wide = x1 - x0 + 1, deep = z1 - z0 + 1;
+        boolean foot = false;
+        for (int i : cells) foot |= i / m.width == z1 && i + m.width < feet.length && feet[i + m.width] != null;
+        int wide = x1 - x0 + 1, deep = z1 - z0 + (foot ? 2 : 1);
         int[][] tiles = new int[wide * deep][], whole = new int[tiles.length][];
         for (int i : cells) {
             tiles[(i / m.width - z0) * wide + i % m.width - x0] = content[i];
             whole[(i / m.width - z0) * wide + i % m.width - x0] = raw[i] == null ? content[i] : raw[i];
+            if (foot && i / m.width == z1) whole[(deep - 1) * wide + i % m.width - x0] = tiles[(deep - 1) * wide + i % m.width - x0] = feet[i + m.width];
         }
         int wall = 0;
         while (m.isWall(x0, z0 + wall) || m.isWall(x1, z0 + wall)) wall++;
         Thing t = new Thing(wide, deep, tiles, whole);
+        t.indoors = m.inside();
         String key = t.name + "/" + wall;
         Thing known = things.get(t.name);
         if (known != null) known.uses++; else { things.put(t.name, t); t.uses = 1; }
@@ -204,7 +279,12 @@ final class Finder {
                 int standing = !low && (m.inside() || m.underground()) ? t.innerWall() : 0;
                 if (set) { t.single = true; t.front = Math.max(t.front, t.last() - t.first() - 9); }
                 if (standing > 0) { t.form = Thing.Form.BOX; t.front = standing; }
-                if (onlyWall) { t.form = Thing.Form.WALL; t.ground = (2 - Math.max(0, m.wallRow(x0, z0))) * 16; }
+                if (m.inside() && cells.size() == 1 && !onlyWall && t.form == Thing.Form.BOX && t.isRailing()) t.form = Thing.Form.THIN;
+                if (m.inside() && cells.size() == 1 && !onlyWall && (t.form == Thing.Form.BOX || t.form == Thing.Form.ROUND)) {
+                    // Chairs that you cannot walk onto are still chairs.
+                    t.bare();
+                    if (t.isChair()) t.form = Thing.Form.SEAT;
+                }
                 if (onlyAbove && cells.size() == 1 && (t.chair() != 0 || m.isSeat(x0, z0))) t.form = Thing.Form.SEAT;
                 rules.apply(t);
                 model = t.pieces();
@@ -218,6 +298,7 @@ final class Finder {
             models.put(key, model);
             if (!model.isEmpty()) projects.putIfAbsent(t.name, model);
         }
+        if (wall > 0 && t.form != Thing.Form.FLAT) for (int i : cells) if (m.wallRow(i % m.width, i / m.width) == 1) m.niche[i] = true;
         for (int i : cells) { m.thing[i] = known != null ? known : t; if (m.walkable(i % m.width, i / m.width) && (m.adopted[i] || m.stoodOn(i % m.width, i / m.width))) m.raised[i] = true; }
         int ox = x0, oz = z0;
         Map<Thing.Spot, Piece> complete = model;

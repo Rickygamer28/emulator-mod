@@ -305,7 +305,11 @@ public final class World {
             }
             case ROCK, SOLID, SIGN -> {
                 if (rise == 0) cliffEdge(c, m, lx, lz, sx, sz, top, id);
-                else if (m.isWall(lx, lz)) wall(c, m, lx, lz, sx, sz, top);
+                else if (m.isWall(lx, lz) && m.niche[m.index(lx, lz)]) {
+                    c[top] = ground(m, m.plain(), sx, sz);
+                    pieces(c, m, m.index(lx, lz), sx, sz, top, Art.Family.OBJECT, false);
+                    barrier(c, top + 1, top + 4);
+                } else if (m.isWall(lx, lz)) wall(c, m, lx, lz, sx, sz, top);
                 else if (m.index(lx, lz) >= 0 && m.isLoose(lx, lz)) object(c, m, lx, lz, sx, sz, top);
                 else {
                     int[] px = m.picture(id);
@@ -426,8 +430,8 @@ public final class World {
         int[] cap = Pixels.flat(high[8]);
         c[top] = ground(m, m.plain(), sx, sz);
         for (int y = 0; y < (two ? 4 : 2); y++) {
-            int[] face = Pixels.quarter(y < 2 && two ? low : high, sx, 1 - (y & 1));
-            c[top + 1 + y] = solid(new Art.Skin(face, cap, cap, cap, cap));
+            int[] face = Pixels.quarter(y < 2 && two ? low : high, sx, 1 - (y & 1)), end = Pixels.quarter(m.bareWall(y < 2 && two ? 1 : 0, y < 2 && two ? low : high), sz, 1 - (y & 1));
+            c[top + 1 + y] = solid(new Art.Skin(face, end, end, end, cap));
         }
     }
 

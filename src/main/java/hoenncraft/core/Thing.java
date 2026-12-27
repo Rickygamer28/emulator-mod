@@ -557,9 +557,16 @@ class Thing {
         int cloth = all.isEmpty() ? 0xFF808080 : all.get(0), shade = all.size() > 1 && count.get(all.get(1)) * 5 > count.get(cloth) ? all.get(1) : cloth;
         if (light(shade) > light(cloth)) { int c = cloth; cloth = shade; shade = c; }
         int[] soft = Pixels.flat(cloth), side = Pixels.flat(shade), wood = Pixels.flat(0xFF4A4A5E);
+        char back = chair();
+        if (back == 0) { // a stool or a cushion
+            block(4, 12, 0, 2, 4, 12, wood, wood);
+            block(2, 14, 2, 6, 2, 14, soft, side);
+            block(3, 13, 6, 7, 3, 13, soft, side);
+            return;
+        }
         for (int k = 0; k < 4; k++) { int x = k % 2 == 0 ? 3 : 11, z = k < 2 ? 3 : 11; block(x, x + 2, 0, 4, z, z + 2, wood, wood); }
         block(3, 13, 4, 7, 3, 13, soft, side);
-        switch (chair()) {
+        switch (back) {
             case 'w' -> block(3, 5, 7, 14, 3, 13, soft, side);
             case 'e' -> block(11, 13, 7, 14, 3, 13, soft, side);
             default -> block(3, 13, 7, 14, 3, 5, soft, side);

@@ -203,7 +203,7 @@ final class Finder {
                 if (set) { t.single = true; t.front = Math.max(t.front, t.last() - t.first() - 9); }
                 if (standing > 0) { t.form = Thing.Form.BOX; t.front = standing; }
                 if (onlyWall) { t.form = Thing.Form.WALL; t.ground = (2 - Math.max(0, m.wallRow(x0, z0))) * 16; }
-                if (onlyAbove && cells.size() == 1 && t.chair() != 0) t.form = Thing.Form.SEAT;
+                if (onlyAbove && cells.size() == 1 && (t.chair() != 0 || m.isSeat(x0, z0))) t.form = Thing.Form.SEAT;
                 rules.apply(t);
                 model = t.pieces();
             } catch (RuntimeException e) {

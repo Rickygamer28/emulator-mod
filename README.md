@@ -31,7 +31,7 @@ Without Cobblemon you can still walk around and talk to everybody.
 Sneak in the deep sea to dive once you have HM08 and seven badges, and sneak again to come back up.
 Progress is saved after every scene and when you leave the world.
 
-The first time a new version loads your game file, it checks the whole story in the background and writes
+The first time you are in Hoenn with a new version, it checks the whole story in the background and writes
 `pokemon/selftest.txt`. That report only holds numbers, none of the game's texts or pictures, so it can go into a bug report.
 
 ## Your own models

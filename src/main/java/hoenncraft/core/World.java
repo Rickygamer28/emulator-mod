@@ -320,7 +320,7 @@ public final class World {
         boolean drop = false;
         for (int q = 0; q < 9 && !drop; q++) {
             int j = m.index(x + q % 3 - 1, z + q / 3 - 1);
-            drop = j >= 0 && j != i && (m.under[j] >= 0 || m.house[j] == null && m.height[j] <= own - 2);
+            drop = j >= 0 && j != i && (m.under[j] >= 0 || m.height[j] <= own - 2);
         }
         if (!drop) return;
         for (int y = Math.max(FLOOR + 1, top - 5); y < top; y++) if ("dirt".equals(c[y]) && rock(peak, peakTile, peak.picture(peakTile), y, sx, sz) instanceof String r) c[y] = r;

@@ -1589,6 +1589,16 @@ public final class GameMap {
             if (closed && cells.size() <= 40) for (int i : cells) { kind[i] = Kind.ROCK; blocked[i] = true; }
         }
     }
+    private Set<Integer> meadow;
+    /** The greens of the plainest ground on this map. */
+    private Set<Integer> meadow() {
+        if (meadow == null) {
+            Set<Integer> all = new HashSet<>();
+            for (int c : picture(plain)) if (Colours.isGreen(c)) all.add(c);
+            meadow = all;
+        }
+        return meadow;
+    }
     private final Map<Integer, int[]> stones = new ConcurrentHashMap<>();
     /** A piece of rock, with the stone carried on where the picture shows water beside it. */
     int[] stone(int metatile) {
@@ -1597,6 +1607,10 @@ public final class GameMap {
             int[] px = isWetTile(t) ? rock(t).clone() : picture(t).clone();
             Pixels.dust(px);
             Pixels.rinse(px);
+            // Grass in the corners belongs to the ground beside the rock.
+            int grass = 0;
+            for (int c : px) if (c != 0 && meadow().contains(c)) grass++;
+            if (grass > 0 && Pixels.solid(px) - grass >= 100) for (int i = 0; i < 256; i++) if (meadow().contains(px[i])) px[i] = 0;
             if (Pixels.solid(px) < 16) return picture(t);
             for (boolean more = true; more; ) {
                 more = false;

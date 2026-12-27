@@ -60,7 +60,7 @@ final class Pixels {
     }
     static boolean isSand(int c) {
         int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
-        return c != 0 && r > 180 && g > 140 && r - b > 58 && g - b > 38;
+        return c != 0 && r > 180 && r >= g && g > 140 && r - b > 58 && g - b > 38;
     }
     /** The water in the shade around a brown rock is grey, and small flecks of foam are no part of it either. */
     static void rinse(int[] px) {

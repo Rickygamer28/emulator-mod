@@ -28,6 +28,8 @@ final class StoryRun {
         new Part("gift", 100, true, a -> a.meet(5), null),
         new Part("ball", 80, true, a -> a.meet(4), null),
         new Part("grass", 260, false, null, "tp @s 9 66 26 200 20"),
+        new Part("wild", 40, false, null, "tp @s 24 67 24 100 10"),
+        new Part("named", 60, false, null, "pokespawn wingull level=3"),
         new Part("quit", 20, false, a -> a.meet(2), null),
         new Part("back", 70, false, a -> Adventure.forget(player(Minecraft.getInstance())), null),
         new Part("battle", 260, true, a -> a.meet(3), "tp @s 31 65 23 0 5"),
@@ -98,6 +100,8 @@ final class StoryRun {
             if (p.command != null) mc.player.connection.sendCommand(p.command);
             if (p.name.startsWith("shop_") && mc.screen != null) mc.screen.keyPressed(257, 0, 0);
             if (p.name.equals("shop_left") && mc.screen != null) for (int i = 0; i < 3; i++) if (mc.screen != null) mc.screen.keyPressed(256, 0, 0);
+            if (p.name.equals("named")) mc.options.hideGui = false;
+            if (p.name.equals("quit")) mc.options.hideGui = true;
             if (p.name.equals("bag")) hoenncraft.story.Net.reply("menu", 0, "");
             if (p.name.equals("starters")) starters(mc);
             if (p.name.equals("starter") && mc.screen != null) { mc.screen.keyPressed(262, 0, 0); mc.screen.keyPressed(257, 0, 0); }

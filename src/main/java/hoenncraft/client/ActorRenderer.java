@@ -97,13 +97,14 @@ final class ActorRenderer extends EntityRenderer<Actor> {
     private static void quad(VertexConsumer out, PoseStack.Pose at, Figure.Quad q, int light) {
         float a = q.x0(), b = q.x1(), c = q.y0(), d = q.y1(), e = q.z0(), f = q.z1();
         int rgb = 0xFF000000 | q.rgb();
+        float x = q.nx(), y = q.ny(), z = q.nz();
         switch (q.face()) {
-            case 's' -> { put(out, at, a, c, f, rgb, light, 0, 0, 1); put(out, at, b, c, f, rgb, light, 0, 0, 1); put(out, at, b, d, f, rgb, light, 0, 0, 1); put(out, at, a, d, f, rgb, light, 0, 0, 1); }
-            case 'n' -> { put(out, at, b, c, e, rgb, light, 0, 0, -1); put(out, at, a, c, e, rgb, light, 0, 0, -1); put(out, at, a, d, e, rgb, light, 0, 0, -1); put(out, at, b, d, e, rgb, light, 0, 0, -1); }
-            case 'w' -> { put(out, at, a, c, e, rgb, light, -1, 0, 0); put(out, at, a, c, f, rgb, light, -1, 0, 0); put(out, at, a, d, f, rgb, light, -1, 0, 0); put(out, at, a, d, e, rgb, light, -1, 0, 0); }
-            case 'e' -> { put(out, at, b, c, f, rgb, light, 1, 0, 0); put(out, at, b, c, e, rgb, light, 1, 0, 0); put(out, at, b, d, e, rgb, light, 1, 0, 0); put(out, at, b, d, f, rgb, light, 1, 0, 0); }
-            case 'u' -> { put(out, at, a, d, f, rgb, light, 0, 1, 0); put(out, at, b, d, f, rgb, light, 0, 1, 0); put(out, at, b, d, e, rgb, light, 0, 1, 0); put(out, at, a, d, e, rgb, light, 0, 1, 0); }
-            default -> { put(out, at, a, c, e, rgb, light, 0, -1, 0); put(out, at, b, c, e, rgb, light, 0, -1, 0); put(out, at, b, c, f, rgb, light, 0, -1, 0); put(out, at, a, c, f, rgb, light, 0, -1, 0); }
+            case 's' -> { put(out, at, a, c, f, rgb, light, x, y, z); put(out, at, b, c, f, rgb, light, x, y, z); put(out, at, b, d, f, rgb, light, x, y, z); put(out, at, a, d, f, rgb, light, x, y, z); }
+            case 'n' -> { put(out, at, b, c, e, rgb, light, x, y, z); put(out, at, a, c, e, rgb, light, x, y, z); put(out, at, a, d, e, rgb, light, x, y, z); put(out, at, b, d, e, rgb, light, x, y, z); }
+            case 'w' -> { put(out, at, a, c, e, rgb, light, x, y, z); put(out, at, a, c, f, rgb, light, x, y, z); put(out, at, a, d, f, rgb, light, x, y, z); put(out, at, a, d, e, rgb, light, x, y, z); }
+            case 'e' -> { put(out, at, b, c, f, rgb, light, x, y, z); put(out, at, b, c, e, rgb, light, x, y, z); put(out, at, b, d, e, rgb, light, x, y, z); put(out, at, b, d, f, rgb, light, x, y, z); }
+            case 'u' -> { put(out, at, a, d, f, rgb, light, x, y, z); put(out, at, b, d, f, rgb, light, x, y, z); put(out, at, b, d, e, rgb, light, x, y, z); put(out, at, a, d, e, rgb, light, x, y, z); }
+            default -> { put(out, at, a, c, e, rgb, light, x, y, z); put(out, at, b, c, e, rgb, light, x, y, z); put(out, at, b, c, f, rgb, light, x, y, z); put(out, at, a, c, f, rgb, light, x, y, z); }
         }
     }
     private static void put(VertexConsumer out, PoseStack.Pose at, float x, float y, float z, int rgb, int light, float nx, float ny, float nz) {

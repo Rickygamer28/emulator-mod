@@ -10,7 +10,7 @@ import java.util.List;
  */
 public final class Figure {
     /** A coloured rectangle, in pixels of the picture; x to the east, y up, z to the south, facing south. */
-    public record Quad(char face, float x0, float y0, float z0, float x1, float y1, float z1, int rgb) { }
+    public record Quad(char face, float x0, float y0, float z0, float x1, float y1, float z1, int rgb, float nx, float ny, float nz) { }
 
     /** Standing still, and the two steps. */
     public final List<List<Quad>> poses = new ArrayList<>();
@@ -121,6 +121,9 @@ public final class Figure {
         final boolean[] full = new boolean[wide * high * wide];
         boolean at(int x, int y, int z) { return x >= 0 && y >= 0 && z >= 0 && x < wide && y < high && z < wide && full[(y * wide + z) * wide + x]; }
         void put(int x, int y, int z) { full[(y * wide + z) * wide + x] = true; }
+        /** What is behind the eyes, for the pixels that do not look forward. */
+        int[] calm;
+        final float[][] slant = new float[wide * high * wide][];
         final int[] south = new int[wide * high], north = new int[wide * high], west = new int[wide * high], east = new int[wide * high];
     }
 
@@ -191,9 +194,11 @@ public final class Figure {
         int over = Math.max(0, f[0] - a) + Math.max(0, b - f[1]), out = Math.max(0, l[0] - c) + Math.max(0, d - l[1]);
         // The brim of a hat goes all the way around.
         if (over >= 2 && out >= 2 && l[0] > c && d > l[1]) return oval(x, k, a, b, c, d, 2.3);
+        // An ear is flat; pigtails are not.
+        boolean tiny = over <= 2;
         double mx = (f[0] + f[1]) / 2.0, mk = (l[0] + l[1]) / 2.0;
         if (wing && tail) return false;
-        if (wing) return Math.abs(k - mk) <= 2;
+        if (wing) return Math.abs(k - mk) <= (tiny ? 1 : 2);
         if (tail) return Math.abs(x - mx) <= (f[1] - f[0] + 1) * (k > l[1] ? 0.25 : 0.33);
         return oval(x, k, Math.max(a, f[0]), Math.min(b, f[1]), Math.max(c, l[0]), Math.min(d, l[1]), power);
     }
@@ -240,8 +245,11 @@ public final class Figure {
         // ---- head ----
         Solid head = new Solid();
         for (int y = top; y < neck; y++) for (int x = 0; x < wide; x++) for (int k = 0; k < wide; k++) if (inside(x, y, k, f, l, 2.7)) head.put(x, y, wide - 1 - k);
-        paint(head, front, back, blind(front, left, top, neck), blind(front, right, top, neck), top, neck);
+        paint(head, front, back, faceless(front, left, false, top, neck), faceless(front, right, true, top, neck), top, neck);
         clean(head, neck - 1, -1, top);
+        List<Integer> skin = skin(front, top, neck);
+        head.calm = new int[wide * high];
+        for (int y = top; y < neck; y++) for (int x = 0; x < wide; x++) if (eye(front, skin, x, y)) for (int a = 1; a <= 3 && head.calm[y * wide + x] == 0; a++) if (like(skin, at(front, x - a, y))) head.calm[y * wide + x] = at(front, x - a, y);
         parts.add(new Part(mesh(head, foot), cx, foot + 1 - neck, cx, 0));
 
         // ---- trunk and arms ----
@@ -314,24 +322,58 @@ public final class Figure {
         }
         return new Shot(out, s.flip);
     }
-    /** The eyes are on the front of the face; the side pictures have theirs too, which would make four. */
-    private Shot blind(Shot front, Shot side, int top, int neck) {
-        int[] out = side.px.clone();
-        int low = -1;
-        for (int y = neck - 1; y > top + (neck - top) / 3 && low < 0; y--) {
-            int n = 0;
-            for (int x = first[y] + 2; x <= last[y] - 2; x++) if (dark(at(front, x, y)) && !dark(at(front, x - 1, y)) && !dark(at(front, x + 1, y))) n++;
-            if (n >= 2) low = y;
+    /**
+     * The face is on the front. The side pictures have one of their own, and from an angle you would see both: so its
+     * eye goes, and where the front has hair down the side of the face, the side is hair as well.
+     */
+    private Shot faceless(Shot front, Shot side, boolean right, int top, int neck) {
+        List<Integer> skin = skin(front, top, neck);
+        if (skin.isEmpty()) return side;
+        int[] px = new int[wide * high];
+        for (int y = 0; y < high; y++) for (int k = 0; k < wide; k++) px[y * wide + k] = at(side, right ? wide - 1 - k : k, y);
+        int[] out = px.clone();
+        for (int y = top + (neck - top) / 4; y < neck; y++) {
+            int last0 = Math.min(far[y], near[y] + 7), eyes = -1;
+            // Everything from the nose to the last bit of skin in this row is face.
+            for (int k = near[y]; k <= last0; k++) if (like(skin, px[y * wide + k])) eyes = k;
+            if (eyes < 0) continue;
+            int tone = 0;
+            for (int k = near[y]; k <= eyes && tone == 0; k++) if (like(skin, px[y * wide + k])) tone = px[y * wide + k];
+            boolean started = false;
+            for (int k = near[y]; k <= eyes; k++) {
+                started |= like(skin, px[y * wide + k]) || k > near[y];
+                if (started && !like(skin, px[y * wide + k])) out[y * wide + k] = tone;
+            }
+            // The colour of the hair beside the face, as the front shows it.
+            int hair = 0;
+            for (int side0 = 0; side0 < 2 && hair == 0; side0++) for (int i = 0; i < 2 && hair == 0; i++) {
+                int c = at(front, side0 == 0 ? first[y] + i : last[y] - i, y);
+                if (c != 0 && !like(skin, c) && !eye(front, skin, side0 == 0 ? first[y] + i : last[y] - i, y)) hair = c;
+            }
+            if (hair == 0) continue;
+            int own = 0;
+            for (int k = eyes + 1; k <= far[y] && own == 0; k++) { int c = px[y * wide + k]; if (c != 0 && !like(skin, c) && !dark(c)) own = c; }
+            for (int k = near[y]; k <= far[y]; k++) if (out[y * wide + k] != 0 && like(skin, out[y * wide + k])) out[y * wide + k] = own != 0 ? own : hair;
         }
-        for (int y = Math.max(top, low - 2); low >= 0 && y <= low; y++) for (int k = near[y]; k <= Math.min(near[y] + 5, far[y]); k++) {
-            int before = at(side, k - 1, y), after = at(side, k + 1, y);
-            if (!dark(at(side, k, y)) && !(before != 0 && after != 0 && apart(before, after) < 90 && apart(before, at(side, k, y)) > 150)) continue;
-            int c = before != 0 && !dark(before) && !dark(at(side, k, y)) ? before : 0;
-            for (int q = k - 1; q >= near[y] && c == 0; q--) if (!dark(at(side, q, y))) c = at(side, q, y);
-            for (int b = y + 1; b < neck && c == 0; b++) if (at(side, k, b) != 0 && !dark(at(side, k, b))) c = at(side, k, b);
-            if (c != 0) out[y * wide + (side.flip ? wide - 1 - k : k)] = c;
+        return new Shot(out, right);
+    }
+    /** The tones of the face: what there is most of in its middle. */
+    private List<Integer> skin(Shot front, int top, int neck) {
+        java.util.Map<Integer, Integer> count = new java.util.HashMap<>();
+        int mid = (first[neck - 2] + last[neck - 2] + 1) / 2;
+        for (int y = Math.max(top, neck - 5); y < neck; y++) for (int x = mid - 3; x < mid + 3; x++) {
+            int c = at(front, x, y), r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+            if (c != 0 && r > g && g > b && r > 150 && r - b > 30 && g * 2 > r) count.merge(c, 1, Integer::sum);
         }
-        return new Shot(out, side.flip);
+        return count.entrySet().stream().sorted((a, b) -> b.getValue() != a.getValue().intValue() ? b.getValue() - a.getValue() : a.getKey() - b.getKey()).limit(3).map(java.util.Map.Entry::getKey).toList();
+    }
+    private static boolean like(List<Integer> skin, int c) { if (c != 0) for (int s : skin) if (apart(s, c) < 75) return true; return false; }
+    /** A small spot with skin on both sides. */
+    private boolean eye(Shot front, List<Integer> skin, int x, int y) {
+        // Closed eyes are up to three pixels wide.
+        if (at(front, x, y) == 0 || like(skin, at(front, x, y))) return false;
+        for (int a = 1; a <= 3; a++) for (int b = 1; a + b <= 4; b++) if (like(skin, at(front, x - a, y)) && like(skin, at(front, x + b, y))) return true;
+        return false;
     }
     private static int apart(int a, int b) { return Math.abs((a >> 16 & 255) - (b >> 16 & 255)) + Math.abs((a >> 8 & 255) - (b >> 8 & 255)) + Math.abs((a & 255) - (b & 255)); }
     /** Do both halves hang together in this row, as in a skirt? */
@@ -394,6 +436,11 @@ public final class Figure {
         for (int i = 0; i < s.full.length; i++) if (s.full[i]) foot = Math.max(foot, i / (wide * wide));
         return mesh(s, foot);
     }
+    /**
+     * The outside of a solid. Seen from an angle its corners are little steps, and light that falls on each step by itself
+     * would paint stripes. So every pixel has one colour, from the picture that it faces most, and one soft direction for
+     * the light, as if the steps were a round surface.
+     */
     private List<Quad> mesh(Solid s, int foot) {
         List<Quad> out = new ArrayList<>();
         for (int y = 0; y < high; y++) {
@@ -401,37 +448,52 @@ public final class Figure {
             for (int z = 0; z < wide; z++) for (int x = 0; x < wide; x++) {
                 if (!s.at(x, y, z)) continue;
                 // Runs of one colour become one rectangle.
-                for (int k = 0; k < 4; k++) {
-                    char face = "snud".charAt(k);
-                    int c = face(s, face, x, y, z);
-                    if (c == 0 || x > 0 && face(s, face, x - 1, y, z) == c) continue;
-                    int end = x + 1;
-                    while (end < wide && face(s, face, end, y, z) == c) end++;
-                    out.add(new Quad(face, x, up, z, end, up + 1, z + 1, c & 0xFFFFFF));
-                }
-                for (int k = 0; k < 2; k++) {
-                    char face = "we".charAt(k);
-                    int c = face(s, face, x, y, z);
-                    if (c == 0 || z > 0 && face(s, face, x, y, z - 1) == c) continue;
-                    int end = z + 1;
-                    while (end < wide && face(s, face, x, y, end) == c) end++;
-                    out.add(new Quad(face, x, up, z, x + 1, up + 1, end, c & 0xFFFFFF));
+                for (int k = 0; k < 6; k++) {
+                    char face = "snudwe".charAt(k);
+                    int along = k < 4 ? 1 : 0, c = face(s, face, x, y, z);
+                    if (c == 0) continue;
+                    float[] n = light(s, face, x, y, z);
+                    if (same(s, face, x - along, y, z - 1 + along, c, n)) continue;
+                    int end = 1;
+                    while (same(s, face, x + end * along, y, z + end * (1 - along), c, n)) end++;
+                    out.add(new Quad(face, x, up, z, x + (along == 1 ? end : 1), up + 1, z + (along == 1 ? 1 : end), c & 0xFFFFFF, n[0], n[1], n[2]));
                 }
             }
         }
         return out;
     }
+    private boolean same(Solid s, char face, int x, int y, int z, int c, float[] n) { return face(s, face, x, y, z) == c && Arrays.equals(light(s, face, x, y, z), n); }
+    /** Which way the surface looks around here, all small steps taken together. */
+    private float[] slant(Solid s, int x, int y, int z) {
+        int i = (y * wide + z) * wide + x;
+        if (s.slant[i] != null) return s.slant[i];
+        double a = 0, b = 0, c = 0;
+        for (int dy = -2; dy <= 2; dy++) for (int dz = -2; dz <= 2; dz++) for (int dx = -2; dx <= 2; dx++) {
+            int d = dx * dx + dy * dy + dz * dz;
+            if (d == 0 || d > 6 || s.at(x + dx, y + dy, z + dz)) continue;
+            a += dx / (double) d; b -= dy / (double) d; c += dz / (double) d;
+        }
+        double l = Math.sqrt(a * a + b * b + c * c);
+        return s.slant[i] = l < 0.8 ? new float[3] : new float[] {(float) (a / l), (float) (b / l), (float) (c / l)};
+    }
+    private float[] light(Solid s, char face, int x, int y, int z) {
+        float[] n = slant(s, x, y, z);
+        double a = n[0] + (face == 'w' ? -0.35 : face == 'e' ? 0.35 : 0), b = Math.max(n[1], n[1] * 0.3) + (face == 'u' ? 0.5 : face == 'd' ? 0 : 0.45), c = n[2] + (face == 'n' ? -0.35 : face == 's' ? 0.35 : 0), l = Math.max(0.01, Math.sqrt(a * a + b * b + c * c));
+        return new float[] {Math.round(a / l * 3) / 3F, Math.round(b / l * 3) / 3F, Math.round(c / l * 3) / 3F};
+    }
     /** The colour of one side of one pixel, or 0 if nobody can see it. */
     private int face(Solid s, char face, int x, int y, int z) {
         if (!s.at(x, y, z)) return 0;
-        int i = y * wide + x, west = s.west[y * wide + z], east = s.east[y * wide + z] != 0 ? s.east[y * wide + z] : west;
-        return switch (face) {
-            case 's' -> s.at(x, y, z + 1) ? 0 : s.south[i];
-            case 'n' -> s.at(x, y, z - 1) ? 0 : s.north[i];
-            case 'w' -> s.at(x - 1, y, z) ? 0 : west != 0 ? west : s.south[i];
-            case 'e' -> s.at(x + 1, y, z) ? 0 : east != 0 ? east : s.south[i];
-            case 'u' -> s.at(x, y - 1, z) ? 0 : z >= wide / 2 ? s.south[i] : s.north[i];
-            default -> s.at(x, y + 1, z) ? 0 : s.south[i];
-        };
+        if (switch (face) { case 's' -> s.at(x, y, z + 1); case 'n' -> s.at(x, y, z - 1); case 'w' -> s.at(x - 1, y, z); case 'e' -> s.at(x + 1, y, z); case 'u' -> s.at(x, y - 1, z); default -> s.at(x, y + 1, z); }) return 0;
+        int i = y * wide + x, j = y * wide + z, front = s.south[i], back = s.north[i] != 0 ? s.north[i] : front;
+        int west = s.west[j] != 0 ? s.west[j] : front, east = s.east[j] != 0 ? s.east[j] : west;
+        float[] n = slant(s, x, y, z);
+        double across = Math.abs(n[0]), along = Math.abs(n[2]);
+        if (face == 'u' || face == 'd') return across > along * 1.6 ? n[0] < 0 ? west : east : n[2] > 0.05 || Math.abs(n[2]) <= 0.05 && z >= wide / 2 ? front : back;
+        // What looks straight at you shows its own picture; the steps in between follow the side they belong to.
+        boolean sideways = face == 'w' || face == 'e';
+        if (across + along < 0.2) return switch (face) { case 's' -> front; case 'n' -> back; case 'w' -> west; default -> east; };
+        if (sideways ? along > across : along > across * 0.6) return n[2] > 0 ? sideways && s.calm != null && s.calm[i] != 0 ? s.calm[i] : front : back;
+        return sideways ? face == 'w' ? west : east : n[0] < 0 ? west : east;
     }
 }

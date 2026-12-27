@@ -29,6 +29,7 @@ public class Thing {
     /** An umbrella or a lamp: everything hangs above the lowest point. */
     boolean canopy;
     int uses;
+    boolean boat;
     /** Known to be one thing, whatever its outline looks like. */
     boolean single;
     /** For what stands against the back wall: the row where the wall meets the floor. */
@@ -1033,6 +1034,12 @@ public class Thing {
         if (axis > 0) { middle = axis; scale = 1; }
         int[] deep = new int[w * h];
         for (int i = 0; i < deep.length; i++) if (px[i] != 0) deep[i] = Math.max(1, Math.min(Math.min(middle, h - middle), (int) Math.round(half[i] * scale / 1.5) * 3 / 2));
+        if (boat) {
+            // A sailing boat: a slender hull, and above it sails as thin as cloth.
+            int hull = bottom;
+            while (hull > first() && right(hull - 1) - left(hull - 1) >= widest * 0.8) hull--;
+            for (int i = 0; i < deep.length; i++) if (px[i] != 0) deep[i] = i / w < hull ? 1 : Math.max(2, Math.min(Math.min(middle, h - middle), (int) Math.round(half[i] * 0.42)));
+        }
         boolean[] done = new boolean[w * h];
         for (int y = 0; y < bottom; y++) for (int x = 0; x < w; x++) {
             int d = deep[y * w + x];

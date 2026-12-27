@@ -71,14 +71,14 @@ final class ShopScreen extends Screen {
         Ui.lines(g, font, words, x + 10, bottom + 9, W - 20, 3);
         if (state == THANKS && (System.currentTimeMillis() / 300 & 1) == 0) Ui.more(g, x + W - 14, bottom + 38, false);
         if (state == AMOUNT || state == SURE) {
-            int ax = x + W - 104, ay = bottom - 34;
+            int ax = x + W - 110, ay = bottom - 34;
             Ui.window(g, ax, ay, 104, 30);
             Ui.text(g, font, "x" + (amount < 10 ? "0" : "") + amount, ax + 12, ay + 11, Ui.INK);
             Ui.right(g, font, "$" + line().getInt("price") * amount, ax + 95, ay + 11, Ui.INK);
             if (state == AMOUNT) { Ui.more(g, ax + 22, ay + 4, true); Ui.more(g, ax + 22, ay + 22, false); }
         }
         if (state == SURE) {
-            int ax = x + W - 54, ay = bottom - 34 - 38;
+            int ax = x + W - 60, ay = bottom - 34 - 38;
             Ui.window(g, ax, ay, 54, 36);
             for (int i = 0; i < 2; i++) {
                 int ry = ay + 7 + i * ROW;
@@ -167,11 +167,11 @@ final class ShopScreen extends Screen {
             int row = (int) Math.floor((my - y - 17) / ROW);
             if (mx >= x + side + 4 && mx < x + W && row >= 0 && row < rows() && row + scroll <= list().size()) { selected = row + scroll; enter(); }
         } else if (state == AMOUNT) {
-            if (over(mx, my, x + W - 104, bottom - 34, 46, 14)) { step(-1); Ui.click(1.5F); }
-            else if (over(mx, my, x + W - 104, bottom - 20, 46, 16)) { step(1); Ui.click(1.5F); }
+            if (over(mx, my, x + W - 110, bottom - 34, 46, 14)) { step(-1); Ui.click(1.5F); }
+            else if (over(mx, my, x + W - 110, bottom - 20, 46, 16)) { step(1); Ui.click(1.5F); }
             else enter();
         } else if (state == SURE) {
-            for (int i = 0; i < 2; i++) if (over(mx, my, x + W - 54, bottom - 68 + i * ROW, 54, ROW)) { sure = i; enter(); return true; }
+            for (int i = 0; i < 2; i++) if (over(mx, my, x + W - 60, bottom - 68 + i * ROW, 54, ROW)) { sure = i; enter(); return true; }
         } else enter();
         return true;
     }

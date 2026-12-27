@@ -88,7 +88,7 @@ final class Finder {
 
     boolean together(GameMap m, int[] a, int[] b, int ax, int az, boolean down, boolean building) {
         // Rocks in the water: whatever touches is one rock.
-        if (!building && !m.inside() && m.isLoneRock(ax, az) && m.isLoneRock(down ? ax : ax + 1, down ? az + 1 : az)) {
+        if (!building && !m.inside() && (m.isLoneRock(ax, az) && m.isLoneRock(down ? ax : ax + 1, down ? az + 1 : az) || m.isAfloat(ax, az) && m.isAfloat(down ? ax : ax + 1, down ? az + 1 : az))) {
             int n = 0;
             for (int i = 0; i < 16; i++) if ((down ? a[240 + i] : a[i * 16 + 15]) != 0 && (down ? b[i] : b[i * 16]) != 0) n++;
             return n >= 3;
@@ -235,12 +235,13 @@ final class Finder {
 
     private void place(GameMap m, int[][] content, int[][] raw, List<Integer> cells) {
         int x0 = 9999, z0 = 9999, x1 = 0, z1 = 0;
-        boolean onlyWall = true, onlyAbove = true, tall = false, low = false, sign = false, set = false, wet = true;
+        boolean onlyWall = true, onlyAbove = true, tall = false, low = false, sign = false, set = false, wet = true, afloat = true;
         for (int i : cells) {
             int x = i % m.width, z = i / m.width, b = m.behaviour[i];
             x0 = Math.min(x0, x); z0 = Math.min(z0, z); x1 = Math.max(x1, x); z1 = Math.max(z1, z);
             onlyWall &= m.isWall(x, z);
             wet &= m.isLoneRock(x, z);
+            afloat &= m.isAfloat(x, z);
             onlyAbove &= m.walkable(x, z);
             tall |= Behaviour.isTall(b);
             low |= Behaviour.isLow(b) || m.middle[i];
@@ -259,7 +260,7 @@ final class Finder {
         int[][] tiles = new int[wide * deep][], whole = new int[tiles.length][];
         for (int i : cells) {
             tiles[(i / m.width - z0) * wide + i % m.width - x0] = content[i];
-            whole[(i / m.width - z0) * wide + i % m.width - x0] = raw[i] == null ? content[i] : raw[i];
+            whole[(i / m.width - z0) * wide + i % m.width - x0] = raw[i] == null ? content[i] : m.isWetCell(i % m.width, i / m.width) && !m.stony[i] ? m.cutout(m.id[i]) : raw[i];
             if (foot && i / m.width == z1) whole[(deep - 1) * wide + i % m.width - x0] = tiles[(deep - 1) * wide + i % m.width - x0] = feet[i + m.width];
         }
         int wall = 0;
@@ -281,7 +282,7 @@ final class Finder {
                 }
                 if (onlyAbove) t.front = Math.min(t.front, 7);
                 if (sign && cells.size() <= 2) t.form = Thing.Form.THIN;
-                else if (t.isBigTree() || !set && t.isBoulder(m.inside(), wet) || !tall && !set && wall == 0 && t.isSlim() && t.columnsSlim()) t.form = Thing.Form.STAND;
+                else if (afloat && wide > 1 && deep > 1 || t.isBigTree() || !set && t.isBoulder(m.inside(), wet) || !tall && !set && wall == 0 && t.isSlim() && t.columnsSlim()) t.form = Thing.Form.STAND;
                 else if (!tall && !low && !set && wall == 0 && t.isRound()) t.form = Thing.Form.ROUND;
                 int standing = !low && (m.inside() || m.underground()) ? t.innerWall() : 0;
                 if (set) { t.single = true; t.front = Math.max(t.front, t.last() - t.first() - 9); }
@@ -293,6 +294,7 @@ final class Finder {
                     if (t.isChair()) t.form = Thing.Form.SEAT;
                 }
                 if (onlyAbove && cells.size() == 1 && (t.chair() != 0 || m.isSeat(x0, z0))) t.form = Thing.Form.SEAT;
+                t.boat = afloat && wide > 1 && deep > 1;
                 rules.apply(t);
                 model = t.pieces();
             } catch (RuntimeException e) {

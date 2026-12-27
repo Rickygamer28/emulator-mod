@@ -338,6 +338,12 @@ final class Land {
     int relief(int x, int z) { return holds(x, z) ? relief[at(x, z)] : sea; }
     /** Passes the new heights on to the maps, once. */
     void raise() {
+        // A house stands as high as the ground in front of it, whatever is behind it.
+        java.util.Map<House, java.util.Map<Integer, Integer>> front = new java.util.IdentityHashMap<>();
+        for (GameMap m : maps) for (int i = 0; i + m.width < m.height.length; i++) if (m.house[i] != null && m.house[i + m.width] != m.house[i] && m.walkable(i % m.width, i / m.width + 1))
+            front.computeIfAbsent(m.house[i], k -> new java.util.TreeMap<>()).merge(relief(m.worldX + i % m.width, m.worldZ + i / m.width + 1), m.isWarpCell(i % m.width, i / m.width) ? 50 : 1, Integer::sum);
+        for (GameMap m : maps) for (int i = 0; i < m.height.length; i++) if (m.house[i] != null && front.containsKey(m.house[i]) && holds(m.worldX + i % m.width, m.worldZ + i / m.width))
+            relief[at(m.worldX + i % m.width, m.worldZ + i / m.width)] = front.get(m.house[i]).entrySet().stream().max(java.util.Map.Entry.comparingByValue()).get().getKey();
         java.util.Set<House> done = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
         for (GameMap m : maps) for (int i = 0; i < m.height.length; i++) {
             int up = relief(m.worldX + i % m.width, m.worldZ + i / m.width);

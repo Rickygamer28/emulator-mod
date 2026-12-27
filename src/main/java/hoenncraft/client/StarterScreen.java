@@ -80,7 +80,12 @@ final class StarterScreen extends Screen {
             Ui.disc(g, x, y, r + 2, 0xFFC8E0F0);
             Ui.disc(g, x, y, r, 0xFFF0F8FF);
             g.pose().popPose();
-            if (looking && open >= 1 && Looks.HERE != null && ball < numbers.length) Looks.HERE.portrait(numbers[ball], g, x, y + r * 3 / 5, r * 0.95F, (float) Math.sin(System.currentTimeMillis() / 900.0) * 28);
+            if (looking && open >= 1 && Looks.HERE != null && ball < numbers.length) {
+                g.pose().pushPose();
+                g.pose().translate(0, 0, 400);
+                Looks.HERE.portrait(numbers[ball], g, x, y + r * 3 / 5, r * 0.95F, (float) Math.sin(System.currentTimeMillis() / 900.0) * 28);
+                g.pose().popPose();
+            }
         }
         g.pose().pushPose();
         g.pose().translate(0, 0, 800);

@@ -88,6 +88,7 @@ public final class GameMap {
         Arrays.fill(under, -1);
         pier = new boolean[n];
         lip = new boolean[n];
+        stony = new boolean[n];
         rise = new int[n];
         house = new House[n];
         thing = new Thing[n];
@@ -186,6 +187,12 @@ public final class GameMap {
 
     /** Second step, once the whole game has been counted: decide what everything is. */
     void sort(Finder finder) {
+        // Corners of the shore that are nearly all water.
+        if (!inside() && water >= 0) for (int i = 0; i < kind.length; i++) if (!blocked[i] && kind[i] == Kind.GROUND && isWetTile(id[i]) && !isWarpCell(i % width, i / width)) {
+            int n = 0;
+            for (int c : picture(id[i])) if (Pixels.isWet(c)) n++;
+            if (n >= 185) kind[i] = Kind.WATER;
+        }
         if (!inside()) for (int i = 0; i < kind.length; i++) if (blocked[i]) kind[i] = rules.kind(tileName(id[i]), look(i));
         computeHeights();
         if (!inside()) {
@@ -203,11 +210,12 @@ public final class GameMap {
     private Kind look(int i) {
         Kind was = kind[i];
         // The corners of an island count as water in the game.
-        if (was == Kind.WATER && !inside() && Pixels.solid(cutout(id[i])) >= 40) return Kind.SOLID;
+        if (was == Kind.WATER && !inside() && Pixels.solid(rock(id[i])) >= 40) return Kind.SOLID;
         if (was != Kind.TREE && was != Kind.ROCK && was != Kind.SOLID) return was;
         int[] px = cutout(id[i]);
         int n = Pixels.solid(px), ink = Pixels.ink(px), green = Pixels.green(px);
-        if (isWetTile(id[i])) return n < 5 ? Kind.WATER : n < 150 ? Kind.SOLID : Kind.ROCK;
+        if (isWetTile(id[i])) n = Pixels.solid(rock(id[i]));
+        if (isWetTile(id[i])) return n < 16 ? Kind.WATER : n < 150 ? Kind.SOLID : Kind.ROCK;
         if (n < 8 || Pixels.blank(picture(id[i]))) return Kind.SOLID;
         if (!underground() && ink < 14 && (green * 20 >= n * 9 || was == Kind.TREE && green * 10 >= n * 3)) return Kind.TREE;
         return ink >= 8 ? Kind.SOLID : Kind.ROCK;
@@ -228,6 +236,17 @@ public final class GameMap {
             return n >= 6;
         });
     }
+    /** The same, but only where the water is as light as on the open sea. */
+    private boolean isPlainlyWet(int metatile) {
+        return water >= 0 && plainlyWet.computeIfAbsent(metatile, t -> {
+            Set<Integer> sea = new HashSet<>();
+            for (int c : picture(water)) sea.add(c);
+            int n = 0;
+            for (int c : picture(t)) for (int w : sea) if (Pixels.close(c, w, 12)) { n++; break; }
+            return n >= 6;
+        });
+    }
+    private final Map<Integer, Boolean> plainlyWet = new ConcurrentHashMap<>();
     private Set<Integer> shades;
     private Set<Integer> shades() {
         if (shades == null) {
@@ -355,7 +374,7 @@ public final class GameMap {
             return Pixels.solid(over) < 4 || !isLoose(x, z + 1) && !isLoose(x, z + 2) ? null : over;
         }
         if (!isLoose(x, z)) return null;
-        int[] px = cutout(id[i]);
+        int[] px = stony[i] || isWetTile(id[i]) && !inside() ? rock(id[i]) : cutout(id[i]);
         if (inside() && Pixels.black(px) >= 40) {
             px = px.clone();
             for (int p = 0; p < 256; p++) if (Pixels.isBlack(px[p])) px[p] = 0;
@@ -1129,8 +1148,30 @@ public final class GameMap {
     int[] cutout(int metatile) {
         return cutouts.computeIfAbsent(metatile, t -> {
             int[] px = tiles.pixels(primary, secondary, t, groundTiles, plainColours);
-            if (!inside() && isWetTile(t)) { Pixels.dry(px); Pixels.unshore(px); Pixels.rinse(px); }
-            else if (!inside() && !underground()) Pixels.dust(px);
+            if (!inside() && isPlainlyWet(t)) Pixels.dry(px);
+            return px;
+        });
+    }
+    private final Map<Integer, int[]> rocks = new ConcurrentHashMap<>();
+    private Set<Integer> beach;
+    /** The sand of the beach that a rock in the water lies against. */
+    private void beach(int[] px) {
+        if (beach == null) {
+            Set<Integer> all = new HashSet<>();
+            for (int i = 0; i < kind.length; i++) if (kind[i] == Kind.WATER && !blocked[i]) for (int k = 0; k < 4; k++) {
+                int j = index(i % width + new int[] {1, -1, 0, 0}[k], i / width + new int[] {0, 0, 1, -1}[k]);
+                if (j >= 0 && !blocked[j] && kind[j] != Kind.WATER) for (int c : picture(id[j])) if (Pixels.isSand(c)) all.add(c);
+            }
+            beach = all;
+        }
+        for (int i = 0; i < 256; i++) if (beach.contains(px[i])) px[i] = 0;
+    }
+    /** Just the rock, without any water, shore or sand around it. Not the same as above, because objects are known by the name of that. */
+    int[] rock(int metatile) {
+        return rocks.computeIfAbsent(metatile, t -> {
+            int[] px = tiles.pixels(primary, secondary, t, groundTiles, plainColours).clone();
+            if (inside()) return px;
+            if (isWetTile(t)) { Pixels.dry(px); Pixels.unshore(px); beach(px); Pixels.rinse(px); } else if (!underground()) Pixels.dust(px);
             return px;
         });
     }
@@ -1487,6 +1528,7 @@ public final class GameMap {
         return n >= 200;
     }
     /** A small rock in the water is a thing by itself; a bigger one is an island, and one that reaches the land is its coast. */
+    final boolean[] stony;
     private void sortRocks() {
         boolean[] seen = new boolean[kind.length];
         for (int s = 0; s < kind.length; s++) {
@@ -1495,25 +1537,27 @@ public final class GameMap {
             List<Integer> cells = new ArrayList<>();
             queue.add(s);
             seen[s] = true;
-            int x0 = width, x1 = 0, z0 = depth, z1 = 0, n = 0, ink = 0, green = 0;
-            boolean coast = false;
+            int x0 = width, x1 = 0, z0 = depth, z1 = 0, n = 0, ink = 0, green = 0, grey = 0;
+            boolean coast = false, bridge = false;
             while (!queue.isEmpty()) {
                 int i = queue.poll(), x = i % width, z = i / width;
                 cells.add(i);
                 x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z);
-                int[] px = cutout(id[i]);
+                int[] px = rock(id[i]);
                 n += Pixels.solid(px); ink += Pixels.ink(px); green += Pixels.green(px);
+                for (int c : px) if (c != 0 && (c & 255) >= (c >> 16 & 255) - 8 && (c >> 8 & 255) <= (c >> 16 & 255) + 36) grey++;
                 for (int[] d : new int[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
                     int j = index(x + d[0], z + d[1]);
                     if (j < 0) continue;
                     if (isWetRock(j)) { if (!seen[j] && touches(i, j, d[0], d[1])) { seen[j] = true; queue.add(j); } }
+                    else if (kind[j] == Kind.BRIDGE) bridge |= edge(px, d[0], d[1]) >= 6;
                     else if ((isWetTile(id[i]) ? kind[j] != Kind.WATER && !isWetTile(id[j]) : kind[j] == Kind.ROCK) && edge(px, d[0], d[1]) >= (isWetTile(id[i]) ? 8 : 3)) coast = true;
                 }
             }
-            boolean stone = ink * 8 <= n && green * 3 <= n;
+            boolean small = !coast && x1 - x0 <= 1 && z1 - z0 <= 1, stone = !bridge && (ink * 8 <= n || small && grey * 10 >= n * 8) && green * 3 <= n;
             Kind is = stone && (coast || x1 - x0 > 1 || z1 - z0 > 1) ? Kind.ROCK : Kind.SOLID;
             // What stands in the water stands on its surface, not on the bridge beside it.
-            for (int i : cells) { kind[i] = is; if (is == Kind.SOLID && isWetTile(id[i])) height[i] = 0; }
+            for (int i : cells) { kind[i] = is; stony[i] = stone; if (is == Kind.SOLID && isWetTile(id[i])) height[i] = 0; }
         }
     }
     /** The top of a rock that nobody can get to is part of the rock. */
@@ -1550,7 +1594,7 @@ public final class GameMap {
     int[] stone(int metatile) {
         if (inside() || underground()) return picture(metatile);
         return stones.computeIfAbsent(metatile, t -> {
-            int[] px = isWetTile(t) ? cutout(t).clone() : picture(t).clone();
+            int[] px = isWetTile(t) ? rock(t).clone() : picture(t).clone();
             Pixels.dust(px);
             Pixels.rinse(px);
             if (Pixels.solid(px) < 16) return picture(t);
@@ -1579,8 +1623,10 @@ public final class GameMap {
     private boolean isDusty(int metatile) {
         return !inside() && !underground() && dusty.computeIfAbsent(metatile, t -> { int[] px = picture(t).clone(); Pixels.dust(px); int n = Pixels.solid(px); return n < 256 && n > 0; });
     }
+    /** Something in the water that is no rock: a boat, or the posts of a bridge. */
+    boolean isAfloat(int x, int z) { return isWetCell(x, z) && !stony[index(x, z)]; }
     /** A rock that stands by itself, in the water or on sand. */
-    boolean isLoneRock(int x, int z) { int i = index(x, z); return isWetCell(x, z) || i >= 0 && isWetRock(i) && kind[i] == Kind.SOLID; }
+    boolean isLoneRock(int x, int z) { int i = index(x, z); return i >= 0 && stony[i] && kind[i] == Kind.SOLID; }
     private static int edge(int[] px, int dx, int dz) {
         int n = 0;
         for (int k = 0; k < 16; k++) if (px[dx != 0 ? k * 16 + (dx > 0 ? 15 : 0) : (dz > 0 ? 240 : 0) + k] != 0) n++;
@@ -1589,7 +1635,7 @@ public final class GameMap {
     /** Rocks in the water only hang together where they are really drawn as one. */
     private boolean touches(int i, int j, int dx, int dz) {
         if (inside() || !isWetTile(id[i]) && !isWetTile(id[j]) && !isDusty(id[i]) && !isDusty(id[j])) return true;
-        int[] a = cutout(id[i]), b = cutout(id[j]);
+        int[] a = rock(id[i]), b = rock(id[j]);
         int n = 0;
         for (int k = 0; k < 16; k++) {
             int p = dx != 0 ? k * 16 + (dx > 0 ? 15 : 0) : (dz > 0 ? 240 : 0) + k, q = dx != 0 ? k * 16 + (dx > 0 ? 0 : 15) : (dz > 0 ? 0 : 240) + k;

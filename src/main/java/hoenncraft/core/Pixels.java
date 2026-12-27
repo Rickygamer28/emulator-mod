@@ -58,7 +58,7 @@ final class Pixels {
         for (int i = 0; i < 256; i++) if (isSand(px[i])) px[i] = 0;
         rinse(px);
     }
-    private static boolean isSand(int c) {
+    static boolean isSand(int c) {
         int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
         return c != 0 && r > 180 && g > 140 && r - b > 58 && g - b > 38;
     }

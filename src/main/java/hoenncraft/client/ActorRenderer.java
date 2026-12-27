@@ -52,7 +52,7 @@ final class ActorRenderer extends EntityRenderer<Actor> {
         if (id == Looks.BALL && ball(actor, pose, buffers, light)) return;
         Figure f = figure(id);
         if (f == null) return;
-        float walked = net.minecraft.util.Mth.lerp(partial, actor.walkedBefore, actor.walked), size = f.thing ? THING : f.parts.isEmpty() ? PERSON : 0.084F;
+        float walked = net.minecraft.util.Mth.lerp(partial, actor.walkedBefore, actor.walked), size = f.thing ? THING : f.parts.isEmpty() ? PERSON : 0.09F;
         boolean walking = actor.walked != actor.walkedBefore;
         pose.pushPose();
         if (!f.thing) pose.mulPose(Axis.YP.rotationDegrees(switch (actor.direction()) { case 1 -> 180; case 2 -> -90; case 3 -> 90; default -> 0; }));
@@ -69,8 +69,8 @@ final class ActorRenderer extends EntityRenderer<Actor> {
                 if (p.swing() != 0) {
                     pose.translate(p.x(), p.y(), p.z());
                     pose.mulPose(Axis.XP.rotation(p.swing() * swing));
-                    if (p.x() < f.wide / 2F - 5) pose.mulPose(Axis.ZP.rotation(-0.04F - breath));
-                    else if (p.x() > f.wide / 2F + 5) pose.mulPose(Axis.ZP.rotation(0.04F + breath));
+                    if (p.x() < f.wide / 2F - 3) pose.mulPose(Axis.ZP.rotation(-0.04F - breath));
+                    else if (p.x() > f.wide / 2F + 3) pose.mulPose(Axis.ZP.rotation(0.04F + breath));
                     pose.translate(-p.x(), -p.y(), -p.z());
                 }
                 for (Figure.Quad q : p.quads()) quad(out, pose.last(), q, light);

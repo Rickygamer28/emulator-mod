@@ -40,7 +40,7 @@ public final class Figure {
         }
         if (wide == 16 && person(all[0][0], all[1][0], all[2][0], all[3][0])) return;
         parts.clear();
-        for (int p = 0; p < 3; p++) poses.add(mesh(carve(lined(all[0][p]), lined(all[1][p]), lined(all[2][p]), lined(all[3][p]))));
+        for (int p = 0; p < 3; p++) poses.add(mesh(carve(soft(all[0][p]), soft(all[1][p]), soft(all[2][p]), soft(all[3][p]))));
     }
 
     /** Its pictures from the front, the back and the left, side by side. */
@@ -72,7 +72,6 @@ public final class Figure {
         }
         return Arrays.copyOf(out, n);
     }
-    private Shot lined(Shot s) { return new Shot(inner(s.px), s.flip); }
     /** From pictures that are not in a game file: front, back and left. */
     Figure(int[] front, int[] back, int[] left) {
         rom = null;
@@ -165,182 +164,213 @@ public final class Figure {
     /** How high it stands, in the same units as the quads. */
     public float tall;
 
-    private static boolean ink(int c) { return (c & 0xFF) < 56 && (c >> 8 & 0xFF) < 40 && (c >> 16 & 0xFF) < 40; }
-    private static boolean skin(int c) { int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255; return c != 0 && r > 150 && r > g + 14 && g > b + 8 && r - b > 40 && g * 10 > r * 5 && b * 10 > r * 4; }
+    // The picture is the shape: whatever sticks out of somebody (a hat, pigtails, a wide skirt, a round belly, a bent
+    // back) sticks out of the figure too. Seen from the side, k counts from the front of the body to its back.
 
-    /** A rectangle cut out of a picture, with the drawn outlines and the empty corners painted over. */
-    private int[] cut(Shot s, int x0, int x1, int y0, int y1) {
-        int w = x1 - x0 + 1, h = y1 - y0 + 1;
-        int[] raw = new int[w * h];
-        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
-            int c = at(s, x0 + x, y0 + y);
-            raw[y * w + x] = c != 0 && ink(c) ? 0 : c;
-        }
-        return filled(raw, w, h);
+    private int[] first, last, near, far;
+    /** Where the front and the side picture show something; the gap between two buns stays a gap. */
+    private boolean[][] seen;
+    /** The columns that carry a part from top to bottom: the head without its ponytail, the trunk without its rucksack. */
+    private int[] core(Shot s, int y0, int y1) {
+        int[] n = new int[wide];
+        int most = 0;
+        for (int x = 0; x < wide; x++) { for (int y = y0; y <= y1; y++) if (at(s, x, y) != 0) n[x]++; most = Math.max(most, n[x]); }
+        int a = 0, b = wide - 1;
+        while (a < b && n[a] < most * 0.5) a++;
+        while (b > a && n[b] < most * 0.5) b--;
+        return new int[] {a, b};
     }
-    /** Empty pixels take the nearest colour, looking sideways first. */
-    private static int[] filled(int[] raw, int w, int h) {
-        int[] out = raw.clone();
-        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
-            if (raw[y * w + x] != 0) continue;
-            int best = 0;
-            double near = 1e9;
-            for (int b = 0; b < h; b++) for (int a = 0; a < w; a++) {
-                int c = raw[b * w + a];
-                // Rather from the middle than from the edge, and rather from above than from below.
-                double d = Math.abs(a - x) + Math.abs(b - y) * 1.3 + (b > y ? 0.1 : 0) + Math.abs(a - (w - 1) / 2.0) * 0.01;
-                if (c != 0 && d < near) { near = d; best = c; }
-            }
-            out[y * w + x] = best == 0 ? 0xFF303038 : best;
-        }
-        return out;
+    private static boolean oval(double x, double z, double a, double b, double c, double d, double power) {
+        return Math.pow(Math.abs(x - (a + b) / 2) / ((b - a + 1) / 2 + 0.15), power) + Math.pow(Math.abs(z - (c + d) / 2) / ((d - c + 1) / 2 + 0.15), power) <= 1;
     }
-    /** First and last column with something in it, without the outline; null when these rows are empty. */
-    private int[] reach(Shot s, int y0, int y1) {
-        int a = wide, b = -1;
-        for (int y = y0; y <= y1; y++) for (int x = 0; x < wide; x++) if (at(s, x, y) != 0) { a = Math.min(a, x); b = Math.max(b, x); }
-        return b < a ? null : b - a < 5 ? new int[] {a, b} : new int[] {a + 1, b - 1};
+    /** Is this spot inside a part, given its columns from the front (f) and from the side (l)? */
+    private boolean inside(int x, int y, int k, int[] f, int[] l, double power) {
+        int a = first[y], b = last[y], c = near[y], d = far[y];
+        if (x < a || x > b || k < c || k > d || !seen[0][y * wide + x] || !seen[1][y * wide + k]) return false;
+        boolean wing = x < f[0] || x > f[1], tail = k < l[0] || k > l[1];
+        int over = Math.max(0, f[0] - a) + Math.max(0, b - f[1]), out = Math.max(0, l[0] - c) + Math.max(0, d - l[1]);
+        // The brim of a hat goes all the way around.
+        if (over >= 2 && out >= 2 && l[0] > c && d > l[1]) return oval(x, k, a, b, c, d, 2.3);
+        double mx = (f[0] + f[1]) / 2.0, mk = (l[0] + l[1]) / 2.0;
+        if (wing && tail) return false;
+        if (wing) return Math.abs(k - mk) <= 2;
+        if (tail) return Math.abs(x - mx) <= (f[1] - f[0] + 1) * (k > l[1] ? 0.25 : 0.33);
+        return oval(x, k, Math.max(a, f[0]), Math.min(b, f[1]), Math.max(c, l[0]), Math.min(d, l[1]), power);
     }
 
-    /** Head, body, arms and legs as boxes that wear the four pictures. @return false when this does not look like a person */
-    private boolean person(Shot front, Shot back, Shot left, Shot right) {
+    /** Head, body, arms and legs, cut out of the figure that the four pictures show. @return false when this does not look like a person */
+    private boolean person(Shot rawFront, Shot rawBack, Shot rawLeft, Shot rawRight) {
+        Shot front = soft(rawFront), back = soft(rawBack), left = soft(rawLeft), right = soft(rawRight);
         int top = high, foot = -1;
         for (int y = 0; y < high; y++) for (int x = 0; x < wide; x++) if (at(front, x, y) != 0) { top = Math.min(top, y); foot = Math.max(foot, y); }
         int rows = foot - top + 1;
         if (rows < 12) return false;
+        first = new int[high]; last = new int[high]; near = new int[high]; far = new int[high];
+        for (int y = 0; y < high; y++) {
+            first[y] = near[y] = wide;
+            last[y] = far[y] = -1;
+            for (int x = 0; x < wide; x++) {
+                if (at(front, x, y) != 0) { first[y] = Math.min(first[y], x); last[y] = Math.max(last[y], x); }
+                if (at(left, x, y) != 0) { near[y] = Math.min(near[y], x); far[y] = Math.max(far[y], x); }
+            }
+        }
+        // Where the side picture ends a row early, the next row shows the depth.
+        for (int y = foot - 1; y >= top; y--) if (far[y] < 0 && far[y + 1] >= 0) { near[y] = Math.min(wide / 2, near[y + 1] + 1); far[y] = Math.max(wide / 2, far[y + 1] - 1); }
+        for (int y = top + 1; y <= foot; y++) if (far[y] < 0) { near[y] = near[y - 1]; far[y] = far[y - 1]; }
+        if (far[top] < 0) return false;
+        seen = new boolean[2][high * wide];
+        for (int y = top; y <= foot; y++) {
+            boolean any = false;
+            for (int x = 0; x < wide; x++) { seen[0][y * wide + x] = at(front, x, y) != 0; any |= seen[1][y * wide + x] = at(left, x, y) != 0; }
+            if (!any) for (int x = near[y]; x <= far[y]; x++) seen[1][y * wide + x] = true;
+        }
         // The neck is where the outline first draws in below the face.
         int neck = top + (int) Math.round(rows * 0.6), widest = 0;
-        for (int y = top; y <= top + rows * 0.5; y++) { int[] r = reach(front, y, y); if (r != null) widest = Math.max(widest, r[1] - r[0]); }
-        for (int y = top + (int) Math.round(rows * 0.5); y <= top + rows * 0.68; y++) { int[] r = reach(front, y, y); if (r != null && r[1] - r[0] <= widest - 4) { neck = y + 1; break; } }
-        int[] f = reach(front, top, neck - 1), l = reach(left, top, neck - 1), n = reach(back, top, neck - 1);
-        if (f == null || f[1] - f[0] < 5) return false;
-        if (l == null) l = f;
-        if (n == null) n = f;
-        top++;
-        double k = Math.max(0.6, Math.min(1, rows / 21.0));
-        int body = (int) Math.round(7 * k), legs = (int) Math.round(5 * k);
-        int hw = Math.min(12, f[1] - f[0] + 1) / 2 * 2, hd = Math.max(8, Math.min(11, l[1] - l[0] + 1)), hh = neck - top;
+        for (int y = top; y <= top + rows * 0.5; y++) widest = Math.max(widest, last[y] - first[y]);
+        for (int y = top + (int) Math.round(rows * 0.5); y <= top + rows * 0.68; y++) if (last[y] - first[y] <= widest - 4) { neck = y + 1; break; }
+        int[] f = core(front, top, neck - 1), l = core(left, top, neck - 1);
+        if (f[1] - f[0] < 5) return false;
+        int mid = (f[0] + f[1] + 1) / 2;
         float cx = wide / 2F;
 
+        // Below a skirt or a coat only the feet move. Trousers part where the picture has a gap or a dark line.
+        int hip = neck + (int) Math.round((foot - neck + 1) * 0.55);
+        while (hip < foot - 1 && joined(rawFront, hip, mid)) hip++;
+
         // ---- head ----
-        int[] face = squeeze(cut(front, f[0], f[1], top, neck - 1), f[1] - f[0] + 1, hh, hw, hh);
-        eyes(front, face, f, top, neck, hw);
-        int[] nape = squeeze(cut(back, n[0], n[1], top, neck - 1), n[1] - n[0] + 1, hh, hw, hh);
-        int[] west = squeeze(cut(left, l[0], l[1], top, neck - 1), l[1] - l[0] + 1, hh, hd, hh);
-        int[] r = reach(right, top, neck - 1);
-        int[] east = r == null ? mirrored(west, hd) : squeeze(cut(right, r[0], r[1], top, neck - 1), r[1] - r[0] + 1, hh, hd, hh);
-        parts.add(new Part(box(hw, hh, hd, face, nape, west, east, 1, cx - hw / 2F, legs + body, cx - hd / 2F, 1), cx, legs + body, cx, 0));
+        Solid head = new Solid();
+        for (int y = top; y < neck; y++) for (int x = 0; x < wide; x++) for (int k = 0; k < wide; k++) if (inside(x, y, k, f, l, 2.7)) head.put(x, y, wide - 1 - k);
+        paint(head, front, back, blind(front, left, top, neck), blind(front, right, top, neck), top, neck);
+        clean(head, neck - 1, -1, top);
+        parts.add(new Part(mesh(head, foot), cx, foot + 1 - neck, cx, 0));
 
-        // ---- body, with the arms painted out of the way ----
-        int hip = neck + (int) Math.round((foot - neck + 1) * 0.58), mid = (f[0] + f[1] + 1) / 2;
-        int[] sides = reach(left, neck, hip - 1);
-        int sw = sides == null ? 0 : sides[1] - sides[0] + 1, bh = hip - neck;
-        int[] flank = sides == null ? null : cut(left, sides[0], sides[1], neck, hip - 1);
-        int[] chest = squeeze(cut(front, mid - 4, mid + 3, neck, hip - 1), 8, bh, 8, body), spine = squeeze(cut(back, mid - 4, mid + 3, neck, hip - 1), 8, bh, 8, body);
-        int[] flat = flank == null ? column(chest, 8, body, 0, 5) : squeeze(flank, sw, bh, 5, body);
-        parts.add(new Part(box(8, body, 5, chest, spine, flat, mirrored(flat, 5), 0, cx - 4, legs, cx - 2.5F, 1), cx, legs, cx, 0));
-
-        // ---- arms: the outermost columns ----
-        for (int side = 0; side < 2; side++) {
-            int[] sleeve = new int[body];
-            for (int y = 0; y < body; y++) {
-                int row = neck + y * bh / body, c = 0;
-                int[] e = reach(front, row, row);
-                for (int q = 0; e != null && q < 4 && c == 0; q++) { int o = at(front, side == 0 ? e[0] + q : e[1] - q, row); if (o != 0 && !ink(o)) c = o; }
-                // Below the hand comes the hip, which is no part of the arm.
-                if (y > 0 && skin(sleeve[y - 1]) && y >= body / 2) c = sleeve[y - 1];
-                sleeve[y] = c != 0 ? c : y > 0 ? sleeve[y - 1] : chest[side == 0 ? 0 : 7];
+        // ---- trunk and arms ----
+        int arm = 3;
+        for (int y = neck; y < hip; y++) if (last[y] - first[y] + 1 < 11) arm = 2;
+        int[] deep = core(left, neck, hip - 1);
+        double middle = (deep[0] + deep[1]) / 2.0;
+        // Hands end the arms.
+        int hand = Math.min(foot - 1, neck + (int) Math.round((foot - neck + 1) * 0.62));
+        Solid trunk = new Solid(), one = new Solid(), two = new Solid();
+        for (int y = neck; y < hip; y++) {
+            boolean arms = y <= hand && last[y] - first[y] >= arm * 2 + 3;
+            int a = first[y] + (arms ? arm : 0), b = last[y] - (arms ? arm : 0);
+            int[] g = {a, b};
+            for (int k = 0; k < wide; k++) {
+                for (int x = a; x <= b; x++) if (inside(x, y, k, g, deep, 3.2)) trunk.put(x, y, wide - 1 - k);
+                if (arms && Math.abs(k - middle) <= 1.6) for (int x = 0; x < arm; x++) { one.put(first[y] + x, y, wide - 1 - k); two.put(last[y] - x, y, wide - 1 - k); }
             }
-            int[] sleeve3 = new int[3 * body];
-            for (int y = 0; y < body; y++) Arrays.fill(sleeve3, y * 3, y * 3 + 3, sleeve[y]);
-            float x = side == 0 ? cx - 7 : cx + 4;
-            parts.add(new Part(box(3, body, 3, sleeve3, sleeve3, sleeve3, sleeve3, 0, x, legs, cx - 1.5F, 1), x + 1.5F, legs + body - 1, cx, side == 0 ? 1 : -1));
         }
+        for (Solid part : new Solid[] {trunk, one, two}) { paint(part, front, back, left, right, neck, hip); clean(part, neck, 1, hip); }
+        // The side picture has the arm in front of the trunk; behind the arm goes on what the front shows beside it.
+        for (int y = neck; y < hip; y++) for (int k = deep[0]; k <= deep[1]; k++) if (y <= hand && last[y] - first[y] >= arm * 2 + 3) {
+            trunk.west[y * wide + wide - 1 - k] = beside(front, first[y] + arm, 1, y);
+            trunk.east[y * wide + wide - 1 - k] = beside(front, last[y] - arm, -1, y);
+        }
+        parts.add(new Part(mesh(trunk, foot), cx, foot + 1 - hip, cx, 0));
+        int shoulder = neck + 1;
+        float mz = (float) (wide - 0.5 - middle);
+        parts.add(new Part(mesh(one, foot), Math.min(cx - 3.5F, first[shoulder] + arm / 2F), foot + 1 - neck, mz, 1));
+        parts.add(new Part(mesh(two, foot), Math.max(cx + 3.5F, last[shoulder] + 1 - arm / 2F), foot + 1 - neck, mz, -1));
 
         // ---- legs ----
-        int lh = Math.max(1, foot - hip);
-        int[] shin = squeeze(cut(front, mid - 4, mid + 3, hip, hip + lh - 1), 8, lh, 8, legs), calf = squeeze(cut(back, mid - 4, mid + 3, hip, hip + lh - 1), 8, lh, 8, legs);
-        for (int side = 0; side < 2; side++) {
-            int[] a = squeeze(part(shin, 8, legs, side * 4, 4), 4, legs, 4, legs), b = part(calf, 8, legs, 4 - side * 4, 4), w = column(a, 4, legs, side == 0 ? 0 : 3, 4);
-            parts.add(new Part(box(4, legs, 4, a, b, w, w, 0, cx - 4 + side * 4, 0, cx - 2, 0.98F), cx - 2 + side * 4, legs, cx, side == 0 ? -1 : 1));
+        int[] step = core(left, hip, foot);
+        Solid[] legs = {new Solid(), new Solid()};
+        for (int y = hip; y <= foot; y++) for (int x = first[y]; x <= last[y]; x++) for (int k = near[y]; k <= far[y]; k++) {
+            if (at(front, x, y) == 0) continue;
+            boolean right0 = x >= mid;
+            int a = right0 ? Math.max(mid, first[y]) : first[y], b = right0 ? last[y] : Math.min(mid - 1, last[y]);
+            if (oval(x, k, a, b, near[y], far[y], 4)) legs[right0 ? 1 : 0].put(x, y, wide - 1 - k);
         }
-        tall = legs + body + hh;
+        for (int side = 0; side < 2; side++) {
+            paint(legs[side], front, back, left, right, hip, foot + 1);
+            parts.add(new Part(mesh(legs[side], foot), cx - 2 + side * 4, foot + 1 - hip, (float) (wide - 0.5 - (step[0] + step[1]) / 2.0), side == 0 ? -1 : 1));
+        }
+        tall = rows;
         return true;
     }
-
-    /** Eyes are the short dark strokes with skin beside them, one on each side of the middle. */
-    private void eyes(Shot front, int[] face, int[] f, int top, int neck, int hw) {
-        int w = f[1] - f[0] + 1, score = 0, one = -1, two = -1, seen = 0;
-        int[] mark = new int[wide];
-        for (int y = top; y < neck; y++) for (int x = f[0]; x <= f[1]; x++) {
-            if (skin(at(front, x, y))) seen++;
-            if (!ink(at(front, x, y)) || at(front, x, y) == 0) continue;
-            mark[x] += (skin(at(front, x - 1, y)) ? 2 : 0) + (skin(at(front, x + 1, y)) ? 2 : 0);
+    /** Without the line around the outside, whatever its colour: the edge looks like what is right behind it. */
+    private Shot soft(Shot s) {
+        int[] px = s.px, out = px.clone();
+        for (int y = 0; y < high; y++) for (int x = 0; x < wide; x++) {
+            int c = px[y * wide + x];
+            if (c == 0) continue;
+            boolean l = open(px, x - 1, y), r = open(px, x + 1, y), u = open(px, x, y - 1);
+            if (!l && !r && !u) continue;
+            int best = 0;
+            double most = Thing.light(c) * 1.12 + 6;
+            // Straight inwards first: a sleeve is often no brighter than its outline, only of another colour.
+            if (l != r) for (int step = 1; step <= 2 && best == 0; step++) {
+                int o = at(new Shot(px, false), x + (l ? step : -step), y);
+                if (o != 0 && o != c && Thing.light(o) >= Thing.light(c)) best = o;
+            }
+            for (int step = 1; step <= 2 && best == 0; step++) for (int[] d : new int[][] {{l && !r ? 1 : r && !l ? -1 : 0, 0}, {l && !r ? 1 : r && !l ? -1 : 0, 1}, {0, 1}}) {
+                int a = x + d[0] * step, b = y + d[1] * step, o = d[0] == 0 && d[1] == 0 || a < 0 || a >= wide || b >= high ? 0 : px[b * wide + a];
+                if (o == 0 || Thing.light(o) < most) continue;
+                best = o;
+                break;
+            }
+            if (best != 0) out[y * wide + x] = best;
         }
-        if (seen < 10) return;
-        for (int a = f[0]; a <= f[1]; a++) for (int gap = 3; gap <= 6; gap++) {
-            int b = a + gap;
-            if (b > f[1] || Math.abs(a + b - f[0] - f[1]) > 1) continue;
-            int both = Math.min(mark[a], mark[b]) * 4 + mark[a] + mark[b] - Math.abs(gap - 5);
-            if (Math.min(mark[a], mark[b]) > 0 && both > score) { score = both; one = a; two = b; }
+        return new Shot(out, s.flip);
+    }
+    /** The eyes are on the front of the face; the side pictures have theirs too, which would make four. */
+    private Shot blind(Shot front, Shot side, int top, int neck) {
+        int[] out = side.px.clone();
+        int low = -1;
+        for (int y = neck - 1; y > top + (neck - top) / 3 && low < 0; y--) {
+            int n = 0;
+            for (int x = first[y] + 2; x <= last[y] - 2; x++) if (dark(at(front, x, y)) && !dark(at(front, x - 1, y)) && !dark(at(front, x + 1, y))) n++;
+            if (n >= 2) low = y;
         }
-        if (one < 0) return;
-        int last = -1;
-        for (int y = neck - 1; y > top && last < 0; y--) if (ink(at(front, one, y)) && ink(at(front, two, y)) && at(front, one, y) != 0 && at(front, two, y) != 0 && (skin(at(front, one + 1, y)) || skin(at(front, one - 1, y))) && (skin(at(front, two - 1, y)) || skin(at(front, two + 1, y)))) last = y;
-        if (last < 0) return;
-        for (int x : new int[] {one, two}) for (int y = last; y > last - 2; y--) {
-            int u = (x - f[0]) * hw / w;
-            face[(y - top) * hw + u] = 0xFF1C1C28;
+        for (int y = Math.max(top, low - 2); low >= 0 && y <= low; y++) for (int k = near[y]; k <= Math.min(near[y] + 5, far[y]); k++) {
+            int before = at(side, k - 1, y), after = at(side, k + 1, y);
+            if (!dark(at(side, k, y)) && !(before != 0 && after != 0 && apart(before, after) < 90 && apart(before, at(side, k, y)) > 150)) continue;
+            int c = before != 0 && !dark(before) && !dark(at(side, k, y)) ? before : 0;
+            for (int q = k - 1; q >= near[y] && c == 0; q--) if (!dark(at(side, q, y))) c = at(side, q, y);
+            for (int b = y + 1; b < neck && c == 0; b++) if (at(side, k, b) != 0 && !dark(at(side, k, b))) c = at(side, k, b);
+            if (c != 0) out[y * wide + (side.flip ? wide - 1 - k : k)] = c;
+        }
+        return new Shot(out, side.flip);
+    }
+    private static int apart(int a, int b) { return Math.abs((a >> 16 & 255) - (b >> 16 & 255)) + Math.abs((a >> 8 & 255) - (b >> 8 & 255)) + Math.abs((a & 255) - (b & 255)); }
+    /** Do both halves hang together in this row, as in a skirt? */
+    private boolean joined(Shot s, int y, int mid) {
+        for (int x = mid - 1; x <= mid; x++) { int c = at(s, x, y); if (c == 0 || dark(c)) return false; }
+        return last[y] - first[y] >= 7;
+    }
+    /** The colour next to an arm, skipping the line that is drawn between the two. */
+    private int beside(Shot s, int x, int way, int y) {
+        for (int i = 0; i < 4; i++) { int c = at(s, x + i * way, y); if (c != 0 && !dark(c)) return c; }
+        return at(s, x, y);
+    }
+    /** Every side wears its own picture; where that has nothing, the nearest colour in the same row, or the front. */
+    private void paint(Solid s, Shot front, Shot back, Shot left, Shot right, int from, int to) {
+        for (int y = from; y < to; y++) for (int i = 0; i < wide; i++) {
+            s.south[y * wide + i] = close(front, i, y);
+            int n = close(back, wide - 1 - i, y);
+            s.north[y * wide + i] = n != 0 ? n : s.south[y * wide + i];
+            s.west[y * wide + wide - 1 - i] = close(left, i, y);
+            s.east[y * wide + i] = close(right, i, y);
         }
     }
-
-    private static int[] squeeze(int[] px, int w, int h, int toW, int toH) {
-        int[] out = new int[toW * toH];
-        for (int y = 0; y < toH; y++) for (int x = 0; x < toW; x++) out[y * toW + x] = px[Math.min(h - 1, (2 * y + 1) * h / (2 * toH)) * w + Math.min(w - 1, (2 * x + 1) * w / (2 * toW))];
-        return out;
+    private int close(Shot s, int x, int y) {
+        for (int r = 0; r < wide; r++) for (int way = -1; way <= 1; way += 2) { int c = at(s, x + r * way, y); if (c != 0) return c; }
+        return 0;
     }
-    private static int[] mirrored(int[] px, int w) { int[] out = new int[px.length]; for (int i = 0; i < px.length; i++) out[i] = px[i / w * w + w - 1 - i % w]; return out; }
-    private static int[] part(int[] px, int w, int h, int from, int n) { int[] out = new int[n * h]; for (int i = 0; i < out.length; i++) out[i] = px[i / n * w + from + i % n]; return out; }
-    private static int[] column(int[] px, int w, int h, int x, int n) { int[] out = new int[n * h]; for (int i = 0; i < out.length; i++) out[i] = px[i / n * w + x]; return out; }
-
-    /**
-     * A box of pixels. The pictures are seen from outside: west has the front on its left, east on its right.
-     * @param round how far the corners are cut off
-     */
-    private static List<Quad> box(int w, int h, int d, int[] south, int[] north, int[] west, int[] east, int round, float x, float y, float z, float size) {
-        java.util.function.IntPredicate solid = i -> {
-            int a = i & 255, b = i >> 8 & 255, c = i >> 16 & 255;
-            if (a >= w || b >= h || c >= d) return false;
-            int edges = (a == 0 || a == w - 1 ? 1 : 0) + (b == 0 || round > 0 && b == h - 1 ? 1 : 0) + (c == 0 || c == d - 1 ? 1 : 0);
-            return round == 0 || edges < 2;
-        };
-        List<Quad> out = new ArrayList<>();
-        java.util.Map<Integer, Integer> strips = new java.util.HashMap<>();
-        for (int b = 0; b < h; b++) for (int c = 0; c < d; c++) for (int a = 0; a < w; a++) {
-            if (!solid.test(a | b << 8 | c << 16)) continue;
-            int s = south[b * w + a], n = north[b * w + w - 1 - a], l = west[b * d + d - 1 - c], r = east[b * d + c];
-            // Seen from above, the front half wears the front's colours and the back half the back's.
-            int under = Math.min(h - 1, b + (round > 0 && b == 0 ? 1 : 0)), t = c >= d / 2 ? south[under * w + a] : north[under * w + w - 1 - a];
-            boolean[] open = {!solid.test(a | b << 8 | (c + 1 & 255) << 16), !solid.test(a | b << 8 | (c - 1 & 255) << 16), !solid.test((a - 1 & 255) | b << 8 | c << 16), !solid.test((a + 1 & 255) | b << 8 | c << 16), !solid.test(a | (b - 1 & 255) << 8 | c << 16), !solid.test(a | (b + 1 & 255) << 8 | c << 16)};
-            int[] colours = {s, n, l, r, t, s};
-            for (int k = 0; k < 6; k++) {
-                if (!open[k]) continue;
-                // Neighbours of one colour become one strip.
-                boolean deep = k == 2 || k == 3;
-                int row = k << 24 | b << 16 | (deep ? a : c) << 8, at = deep ? c : a, colour = colours[k] & 0xFFFFFF;
-                Integer before = strips.get(row | at - 1 & 255);
-                Quad q = before == null ? null : out.get(before);
-                if (q != null && q.rgb() == colour) {
-                    out.set(before, new Quad(q.face(), q.x0(), q.y0(), q.z0(), x + (a + 1) * size, q.y1(), z + (c + 1) * size, colour));
-                    strips.put(row | at, before);
-                } else {
-                    strips.put(row | at, out.size());
-                    out.add(new Quad("snweud".charAt(k), x + a * size, y + (h - 1 - b) * size, z + c * size, x + (a + 1) * size, y + (h - b) * size, z + (c + 1) * size, colour));
-                }
+    /** The dark line between two parts belongs to neither: it takes the colour of the next row of its own part. */
+    private void clean(Solid s, int y, int way, int end) {
+        for (int[] px : new int[][] {s.south, s.north, s.west, s.east}) for (int x = 0; x < wide; x++) {
+            // A line runs on to at least one side; an eye does not.
+            if (!dark(px[y * wide + x]) || !(x > 0 && dark(px[y * wide + x - 1])) && !(x < wide - 1 && dark(px[y * wide + x + 1]))) continue;
+            for (int r = 1; r <= 3; r++) {
+                int b = y + r * way;
+                if (way < 0 ? b < end : b >= end) break;
+                if (px[b * wide + x] != 0 && !dark(px[b * wide + x])) { px[y * wide + x] = px[b * wide + x]; break; }
             }
         }
-        return out;
     }
+
     /** Things with a single picture are as deep as they are wide. */
     private Solid round(int[] px) {
         Solid s = new Solid();
@@ -360,9 +390,12 @@ public final class Figure {
     }
 
     private List<Quad> mesh(Solid s) {
-        List<Quad> out = new ArrayList<>();
         int foot = 0;
         for (int i = 0; i < s.full.length; i++) if (s.full[i]) foot = Math.max(foot, i / (wide * wide));
+        return mesh(s, foot);
+    }
+    private List<Quad> mesh(Solid s, int foot) {
+        List<Quad> out = new ArrayList<>();
         for (int y = 0; y < high; y++) {
             int up = foot - y;
             for (int z = 0; z < wide; z++) for (int x = 0; x < wide; x++) {

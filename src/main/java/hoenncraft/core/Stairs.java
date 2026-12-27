@@ -102,15 +102,34 @@ final class Stairs extends Thing {
         return s.finish();
     }
     /** The deck of a bridge, seen from every side. */
-    static Map<Spot, Piece> deck(int[] px) {
+    /** @param wet the picture also shows the water beside the planks */
+    static Map<Spot, Piece> deck(int[] whole, boolean wet) {
+        int[] px = whole.clone();
+        int x0 = 0, x1 = 16, z0 = 0, z1 = 16;
+        if (wet) {
+            for (int i = 0; i < 256; i++) if (Pixels.isWet(px[i])) px[i] = 0;
+            int[] rows = new int[16], columns = new int[16];
+            for (int i = 0; i < 256; i++) if (px[i] != 0) { rows[i >> 4]++; columns[i & 15]++; }
+            // Without the shadow and the foam: only full rows and columns are planks.
+            int wide = java.util.Arrays.stream(columns).max().getAsInt() * 6 / 10, high = java.util.Arrays.stream(rows).max().getAsInt() * 6 / 10;
+            while (x1 - x0 > 4 && columns[x0] < wide) x0++;
+            while (x1 - x0 > 4 && columns[x1 - 1] < wide) x1--;
+            while (z1 - z0 > 4 && rows[z0] < high) z0++;
+            while (z1 - z0 > 4 && rows[z1 - 1] < high) z1--;
+            if (Pixels.solid(px) < 40 || x1 - x0 < 5 || z1 - z0 < 5) { px = whole; x0 = z0 = 0; x1 = z1 = 16; }
+            else for (int i = 0; i < 256; i++) {
+                int x = i & 15, z = i >> 4;
+                if (x < x0 || x >= x1 || z < z0 || z >= z1) px[i] = 0; else if (px[i] == 0) px[i] = 0xFFB8C0D8;
+            }
+        }
         Stairs s = new Stairs(px, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF);
         s.begin();
-        s.emit("up", 0, 16, 16, 16, 0, 16, 0, 0, 0, new int[] {0, 0, 16, 16}, px);
-        s.emit("down", 0, 16, 15, 15, 0, 16, 0, 0, 0, new int[] {0, 0, 16, 16}, px);
-        s.emit("south", 0, 16, 15, 16, 16, 16, 0, 0, 0, new int[] {0, 15, 16, 16}, px);
-        s.emit("north", 0, 16, 15, 16, 0, 0, 0, 0, 0, new int[] {0, 0, 16, 1}, px);
-        s.emit("west", 0, 0, 15, 16, 0, 16, 0, 0, 0, new int[] {0, 0, 1, 16}, px);
-        s.emit("east", 16, 16, 15, 16, 0, 16, 0, 0, 0, new int[] {15, 0, 16, 16}, px);
+        s.emit("up", x0, x1, 16, 16, z0, z1, 0, 0, 0, new int[] {x0, z0, x1, z1}, px);
+        s.emit("down", x0, x1, 15, 15, z0, z1, 0, 0, 0, new int[] {x0, z0, x1, z1}, px);
+        s.emit("south", x0, x1, 15, 16, z1, z1, 0, 0, 0, new int[] {x0, z1 - 1, x1, z1}, px);
+        s.emit("north", x0, x1, 15, 16, z0, z0, 0, 0, 0, new int[] {x0, z0, x1, z0 + 1}, px);
+        s.emit("west", x0, x0, 15, 16, z0, z1, 0, 0, 0, new int[] {x0, z0, x0 + 1, z1}, px);
+        s.emit("east", x1, x1, 15, 16, z0, z1, 0, 0, 0, new int[] {x1 - 1, z0, x1, z1}, px);
         return s.finish();
     }
 }

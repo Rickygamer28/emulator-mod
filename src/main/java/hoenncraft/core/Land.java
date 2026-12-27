@@ -92,71 +92,241 @@ final class Land {
     private int find(int i) { while (parent[i] != i) i = parent[i] = parent[parent[i]]; return i; }
     private void join(int i, int j) { i = find(i); j = find(j); if (i != j) parent[Math.max(i, j)] = Math.min(i, j); }
 
+    /** What a cell is for the lie of the land: scenery, a path, water, or a ledge. Level ones take no slope. */
+    private static final byte OPEN = 1, WET = 2, STEEP = 3;
+    private byte[] ground, ledge, dear;
+    private boolean[] level, lip;
+    /** Slopes that are already there: bit 0 to 3 for the way up from this cell. */
+    private byte[] climbs;
+    private short[][] flow;
+    private static final int NEVER = 1000, WORTH = 40;
+    /** The sea is this high, so that nothing needs to be lower than 0. */
+    private int sea;
+    int sea() { return sea; }
+
     /**
-     * Gives the flat routes their ups and downs. The land above a ledge is higher than the land below it, open country
-     * rolls a little, and everything in between becomes a slope. Towns, houses, shores, bridges and stairs stay level.
+     * Gives the flat routes their ups and downs, the way the game means them. Above a ledge the land is one block higher
+     * than below it, and everything else is level. As you can always walk around a ledge, there has to be a slope
+     * somewhere: it goes where the way is narrowest, which is mostly from the end of the ledge to the next tree or rock.
+     * When there is no good place for one, the ledge is just a low step.
      */
     private int[] hills(World world, float[] far) {
         int n = w * d;
         parent = new int[n];
-        float[] g = new float[n], want = new float[n];
-        boolean[] fixed = new boolean[n];
-        byte[] ledge = new byte[n];
-        for (int i = 0; i < n; i++) { parent[i] = i; fixed[i] = far[i] > 7 || type[i] == SEA || i % w < 1 || i % w >= w - 1 || i < w || i >= n - w; }
-        for (GameMap m : maps) {
-            boolean wide = m.type != 1 && m.type != 2;
-            for (int i = 0; i < m.kind.length; i++) {
-                int x = m.worldX + i % m.width, z = m.worldZ + i / m.width;
-                if (!holds(x, z)) continue;
-                int at = at(x, z);
-                want[at] = wide ? Math.max(0, noise(x, z, 23) * 4.2F - 0.9F) : 0;
-                if (fixed[at]) continue;
-                int[] around = {at - 1, at + 1, at - w, at + w};
-                if (m.kind[i] == GameMap.Kind.LEDGE) ledge[at] = (byte) (m.behaviour[i] - 55);
-                if (m.house[i] != null || m.canopy[i] != null || m.isWarpCell(i % m.width, i / m.width) || m.ramp[i] != null || m.under[i] >= 0 || m.kind[i] == GameMap.Kind.BRIDGE
-                    || !m.blocked[i] && (m.elevation[i] == 0 || m.elevation[i] == 15)) for (int j : around) if (type[j] != SEA) join(at, j);
-                for (int k = 0; k < 2; k++) {
-                    int j = m.index(i % m.width + (k == 0 ? 1 : 0), i / m.width + k);
-                    if (j >= 0 && m.thing[i] != null && m.thing[i] == m.thing[j]) join(at, k == 0 ? at + 1 : at + w);
-                }
+        ground = new byte[n];
+        ledge = new byte[n];
+        dear = new byte[n];
+        level = new boolean[n];
+        lip = new boolean[n];
+        climbs = new byte[n];
+        flow = new short[4][n];
+        for (int i = 0; i < n; i++) parent[i] = i;
+        for (GameMap m : maps) for (int i = 0; i < m.kind.length; i++) {
+            int mx = i % m.width, mz = i / m.width, x = m.worldX + mx, z = m.worldZ + mz;
+            if (!holds(x, z) || edge(at(x, z))) continue;
+            int at = at(x, z);
+            boolean town = m.type == 1 || m.type == 2;
+            if (m.kind[i] == GameMap.Kind.LEDGE) { ground[at] = STEEP; ledge[at] = (byte) (m.behaviour[i] - 55); }
+            else if (m.kind[i] == GameMap.Kind.WATER) ground[at] = WET;
+            else if (m.walkable(mx, mz) || m.isWarpCell(mx, mz)) ground[at] = OPEN;
+            if (town) dear[at] += 2;
+            lip[at] = m.lip[i];
+            // Houses, bridges, stairs and shallows stand on level ground.
+            boolean firm = m.house[i] != null || m.isWarpCell(mx, mz) || m.ramp[i] != null || m.under[i] >= 0 || m.kind[i] == GameMap.Kind.BRIDGE || m.kind[i] == GameMap.Kind.SHALLOW
+                || !m.blocked[i] && (m.elevation[i] == 0 || m.elevation[i] == 15);
+            if (firm) for (int k = 0; k < 9; k++) level[at + (k / 3 - 1) * w + k % 3 - 1] = true;
+            if (m.thing[i] != null || m.canopy[i] != null) { if (!m.blocked[i]) level[at] = true; for (int k = 0; k < 9; k++) dear[at + (k / 3 - 1) * w + k % 3 - 1]++; }
+            for (int k = 0; k < 2; k++) {
+                int j = m.index(mx + (k == 0 ? 1 : 0), mz + k), to = k == 0 ? at + 1 : at + w;
+                if (j < 0) continue;
+                if (m.thing[i] != null && m.thing[i] == m.thing[j] || m.house[i] != null && m.house[i] == m.house[j]) join(at, to);
+                // What the game already drew higher keeps its own shape.
+                if (m.height[i] != m.height[j]) level[at] = level[to] = true;
             }
         }
-        for (int i = 0; i < n; i++) if (type[i] == TREE && !fixed[i]) {
+        for (int i = 0; i < n; i++) if (type[i] == TREE && ground[i] == 0 && !edge(i)) {
             World.Tree t = world.treeAt(x0 + i % w, z0 + i / w);
-            for (int x : new int[] {t.leftX(), t.rightX()}) for (int z : new int[] {t.crown(), t.trunk()}) if (holds(x, z) && type[at(x, z)] == TREE) join(i, at(x, z));
+            for (int x : new int[] {t.leftX(), t.rightX()}) for (int z : new int[] {t.crown(), t.trunk()}) if (holds(x, z) && type[at(x, z)] == TREE && ground[at(x, z)] == 0) join(i, at(x, z));
         }
-        // The shore is level with the sea.
-        boolean[] shore = fixed.clone();
-        for (int i = w; i < n - w; i++) if (type[i] == SEA) for (int k = 0; k < 9; k++) { int j = i + (k / 3 - 1) * w + k % 3 - 1; if (j >= 0 && j < n) shore[j] = true; }
-        for (int i = 0; i < n; i++) g[i] = shore[i] ? 0 : want[i];
-        for (int round = 0; round < 90; round++) for (int k = 0; k < n; k++) {
-            int i = (round & 1) == 0 ? k : n - 1 - k;
-            if (shore[i]) continue;
-            float sum = 0;
-            for (int way = 0; way < 4; way++) { int j = i + (way == 0 ? 1 : way == 1 ? -1 : way == 2 ? -w : w); sum += g[j] + STEP * (above(ledge[j], way ^ 1) - above(ledge[i], way)); }
-            g[i] = sum / 4 * 0.93F + want[i] * 0.07F;
-        }
-        // Whole blocks, never more than one up or down from a cell to the next.
         int[] h = new int[n];
-        for (int i = 0; i < n; i++) h[i] = shore[i] ? 0 : Math.max(0, Math.min(9, Math.round(g[i])));
-        for (int i = 0; i < n; i++) { int r = find(i); h[r] = Math.min(h[r], h[i]); }
-        for (boolean more = true, back = false; more; back = !back) {
-            more = false;
-            for (int k = 0; k < n; k++) {
-                int i = back ? n - 1 - k : k, r = find(i), x = i % w;
+        boolean[] seen = new boolean[n];
+        for (int i = 0; i < n; i++) if (ledge[i] > 0 && !seen[i]) {
+            List<Integer> all = new java.util.ArrayList<>(List.of(i));
+            seen[i] = true;
+            // Ledges that nearly touch are one edge with a gap in it.
+            for (int k = 0; k < all.size(); k++) for (int q = 0; q < 49; q++) {
+                int c = all.get(k), dx = q % 7 - 3, dz = q / 7 - 3, j = c + dz * w + dx;
+                boolean across = above(ledge[c], 0) + above(ledge[c], 1) > 0;
+                if (j < 0 || j >= n || ledge[j] == 0 || seen[j] || Math.abs(across ? dx : dz) > 1 && above(ledge[c], across ? 0 : 2) == above(ledge[j], across ? 0 : 2) && above(ledge[c], across ? 1 : 3) == above(ledge[j], across ? 1 : 3) || !fits(c, j)) continue;
+                seen[j] = true;
+                all.add(j);
+            }
+            edges++;
+            if (terrace(all, h)) kept++;
+        }
+        settle(h);
+        parent = null; ground = ledge = dear = climbs = null; level = lip = null; flow = null;
+        return h;
+    }
+    private boolean edge(int i) { return i % w < 1 || i % w >= w - 1 || i < w || i >= w * d - w; }
+    private int step(int way) { return way == 0 ? 1 : way == 1 ? -1 : way == 2 ? -w : w; }
+    /** Do two ledges side by side belong together, with the same land above them? */
+    private boolean fits(int i, int j) {
+        for (int way = 0; way < 4; way++) if (j == i + step(way) && (above(ledge[i], way) > 0 || above(ledge[j], way ^ 1) > 0)) return false;
+        if (ledge[i] == ledge[j]) return true;
+        for (int way = 0; way < 4; way++) if (above(ledge[i], way) > 0 && above(ledge[j], way) > 0) return true;
+        return false;
+    }
+
+    /** What it costs when the land goes up from b to a, with a slope on b. */
+    private int price(int a, int b, int way) {
+        if (ground[a] == WET || ground[b] == WET || ground[a] == STEEP || ground[b] == STEEP || level[a] || level[b]) return NEVER;
+        if ((climbs[a] & 1 << way) != 0 || (climbs[b] & 1 << (way ^ 1)) != 0) return NEVER;
+        int cost = 2 + dear[b];
+        for (int k = 0; k < 4; k++) { int j = b + step(k); if (climbs[b] != 0 || climbs[j] != 0) { cost += 4; break; } }
+        return cost;
+    }
+    /** Lifts the land above one ledge, by the cheapest line that parts it from the land below. */
+    /** How many ledges there are, and how many became real edges; for the self-test. */
+    int edges, kept;
+    private boolean terrace(List<Integer> cells, int[] h) {
+        java.util.Set<Integer> own = new java.util.HashSet<>(cells), high = new java.util.LinkedHashSet<>(), low = new java.util.HashSet<>(cells);
+        for (int i : cells) for (int way = 0; way < 4; way++) {
+            int j = i + step(way);
+            if (ground[j] == 0 || own.contains(j)) continue;
+            (above(ledge[i], way) > 0 ? high : low).add(j);
+        }
+        // No thin ridges: a few steps back the land is just as high, and in front just as low.
+        for (int i : cells) for (int way = 0; way < 4; way++) {
+            boolean up = above(ledge[i], way) > 0;
+            if (!up && above(ledge[i], way ^ 1) == 0) continue;
+            for (int k = 1, j = i + step(way); k <= 3 && !edge(j) && ground[j] == OPEN; k++, j += step(way)) (up ? high : low).add(j);
+        }
+        high.removeAll(cells);
+        for (int i : high) if (low.contains(i)) return false;
+        if (high.isEmpty()) return false;
+        List<Integer> touched = new java.util.ArrayList<>();
+        int n = w * d, total = 0;
+        boolean fine = false;
+        byte[] from = new byte[n];
+        int[] queue = new int[n];
+        while (true) {
+            int head = 0, tail = 0, end = -1;
+            for (int i : high) { from[i] = 5; queue[tail++] = i; }
+            search:
+            while (head < tail) {
+                int i = queue[head++];
                 for (int way = 0; way < 4; way++) {
-                    if (way == 0 && x == w - 1 || way == 1 && x == 0 || way == 2 && i < w || way == 3 && i >= n - w) continue;
-                    int j = i + (way == 0 ? 1 : way == 1 ? -1 : way == 2 ? -w : w), limit = h[find(j)] + (above(ledge[i], way) > 0 ? 0 : 1);
-                    if (h[r] > limit) { h[r] = limit; more = true; }
+                    int j = i + step(way);
+                    if (ground[j] == 0 || from[j] != 0 || barred(i, j, way, own)) continue;
+                    if (price(i, j, way) - flow[way][i] <= 0) continue;
+                    from[j] = (byte) (way + 1);
+                    if (low.contains(j)) { end = j; break search; }
+                    queue[tail++] = j;
                 }
             }
+            if (end < 0) {
+                // The land that can still be reached is what goes up.
+                fine = true;
+                for (int k = 0; k < tail; k++) h[queue[k]]++;
+                for (int k = 0; k < tail; k++) for (int way = 0; way < 4; way++) {
+                    int i = queue[k], j = i + step(way);
+                    if (ground[j] != 0 && from[j] == 0 && !barred(i, j, way, own)) climbs[j] |= 1 << (way ^ 1);
+                }
+                break;
+            }
+            int least = NEVER;
+            for (int j = end; from[j] != 5; j -= step(from[j] - 1)) least = Math.min(least, price(j - step(from[j] - 1), j, from[j] - 1) - flow[from[j] - 1][j - step(from[j] - 1)]);
+            for (int j = end; from[j] != 5; ) {
+                int way = from[j] - 1, i = j - step(way);
+                flow[way][i] += least;
+                flow[way ^ 1][j] -= least;
+                touched.add(i);
+                touched.add(j);
+                j = i;
+            }
+            total += least;
+            if (total > WORTH) break;
+            for (int k = 0; k < tail; k++) from[queue[k]] = 0;
+            from[end] = 0;
         }
-        int[] out = new int[n];
-        for (int i = 0; i < n; i++) out[i] = h[find(i)];
-        parent = null;
-        return out;
+        for (int i : touched) for (int way = 0; way < 4; way++) flow[way][i] = 0;
+        return fine;
     }
-    private static final float STEP = 1.9F;
+    /** From the land above a ledge onto the ledge itself: that is the jump, not a way to walk. Other ledges stay whole. */
+    private boolean barred(int i, int j, int way, java.util.Set<Integer> own) {
+        return own.contains(j) && above(ledge[j], way ^ 1) > 0 || own.contains(i) && above(ledge[i], way) > 0;
+    }
+
+    /** Measures everything from the sea, and brings the scenery in line with the paths beside it. */
+    private void settle(int[] h) {
+        int n = w * d, tail = 0;
+        int[] part = new int[n], queue = new int[n], order = new int[n];
+        // Pieces of land that hang together, over ledges as well.
+        List<int[]> parts = new java.util.ArrayList<>();
+        for (int i = 0; i < n; i++) if (ground[i] != 0 && part[i] == 0) {
+            int head = 0, size = 0;
+            tail = 0;
+            queue[tail++] = i;
+            part[i] = parts.size() + 1;
+            java.util.Map<Integer, Integer> waters = new java.util.HashMap<>();
+            while (head < tail) {
+                int c = queue[head++];
+                if (ground[c] == WET) waters.merge(h[c], 1, Integer::sum);
+                for (int way = 0; way < 4; way++) { int j = c + step(way); if (ground[j] != 0 && part[j] == 0) { part[j] = part[i]; queue[tail++] = j; } }
+            }
+            int most = waters.entrySet().stream().max(java.util.Map.Entry.<Integer, Integer>comparingByValue().thenComparing(java.util.Map.Entry.comparingByKey())).map(java.util.Map.Entry::getKey).orElse(0);
+            parts.add(new int[] {tail, waters.isEmpty() ? 0 : 1, most});
+        }
+        // The biggest piece with water sets the level of the sea; the others follow what is next to them.
+        int main = -1;
+        for (int i = 0; i < parts.size(); i++) if (main < 0 || parts.get(i)[1] > parts.get(main)[1] || parts.get(i)[1] == parts.get(main)[1] && parts.get(i)[0] > parts.get(main)[0]) main = i;
+        boolean[] done = new boolean[parts.size() + 1], firm = new boolean[n];
+        int[] near = new int[n];
+        Arrays.fill(near, Integer.MIN_VALUE);
+        List<List<Integer>> cells = new java.util.ArrayList<>();
+        for (int i = 0; i <= parts.size(); i++) cells.add(new java.util.ArrayList<>());
+        for (int i = 0; i < n; i++) if (part[i] > 0) cells.get(part[i]).add(i);
+        tail = 0;
+        if (main >= 0) { done[main + 1] = true; for (int i : cells.get(main + 1)) { near[i] = h[i] - parts.get(main)[2]; queue[tail++] = i; } }
+        else { near[0] = 0; queue[tail++] = 0; }
+        for (int head = 0; head < tail; head++) {
+            int i = queue[head], x = i % w;
+            for (int way = 0; way < 4; way++) {
+                if (way == 0 && x == w - 1 || way == 1 && x == 0 || way == 2 && i < w || way == 3 && i >= n - w) continue;
+                int j = i + step(way);
+                if (near[j] != Integer.MIN_VALUE) continue;
+                if (part[j] == 0) { near[j] = near[i]; queue[tail++] = j; continue; }
+                done[part[j]] = true;
+                int by = near[i] - h[j];
+                for (int c : cells.get(part[j])) if (near[c] == Integer.MIN_VALUE) { near[c] = h[c] + by; queue[tail++] = c; }
+            }
+        }
+        // Houses, things and trees stand on one height each.
+        java.util.Map<Integer, java.util.Map<Integer, Integer>> votes = new java.util.HashMap<>();
+        for (int i = 0; i < n; i++) if (ground[i] == 0 && (find(i) != i || type[i] == KEPT)) votes.computeIfAbsent(find(i), k -> new java.util.HashMap<>()).merge(near[i], 1, Integer::sum);
+        float[] g = new float[n];
+        for (int i = 0; i < n; i++) {
+            g[i] = near[i];
+            firm[i] = ground[i] != 0 || type[i] == KEPT;
+            if (ground[i] == 0 && type[i] == SEA) { firm[i] = true; boolean lake = false; for (int k = 0; k < 4 && !edge(i); k++) lake |= ground[i + step(k)] == WET; if (!lake) g[i] = 0; }
+            if (edge(i)) { firm[i] = true; g[i] = 0; }
+        }
+        for (int i = 0; i < n; i++) if (firm[i] && ground[i] == 0 && type[i] == KEPT && !edge(i))
+            g[i] = votes.get(find(i)).entrySet().stream().max(java.util.Map.Entry.<Integer, Integer>comparingByValue().thenComparing(e -> -e.getKey())).get().getKey();
+        for (int round = 0; round < 80; round++) for (int k = 0; k < n; k++) {
+            int i = (round & 1) == 0 ? k : n - 1 - k;
+            if (!firm[i]) g[i] = (g[i - 1] + g[i + 1] + g[i - w] + g[i + w]) / 4;
+        }
+        float[] sum = new float[n];
+        int[] count = new int[n];
+        for (int i = 0; i < n; i++) { sum[find(i)] += g[i]; count[find(i)]++; }
+        int lowest = 0;
+        for (int i = 0; i < n; i++) { h[i] = Math.round(firm[i] ? g[i] : sum[find(i)] / count[find(i)]); lowest = Math.min(lowest, h[i]); }
+        for (int i = 0; i < n; i++) if (lip[i]) { int top = Integer.MIN_VALUE; for (int way = 0; way < 4; way++) if (ground[i + step(way)] == OPEN) top = Math.max(top, h[i + step(way)]); if (top != Integer.MIN_VALUE) h[i] = top; }
+        sea = Math.min(16, -lowest);
+        for (int i = 0; i < n; i++) h[i] = Math.max(0, h[i] + sea);
+    }
     /** Is the side of a ledge in this direction (east, west, north, south) the upper one? */
     private static int above(byte ledge, int way) {
         return switch (ledge) {
@@ -165,7 +335,7 @@ final class Land {
             default -> false;
         } ? 1 : 0;
     }
-    int relief(int x, int z) { return holds(x, z) ? relief[at(x, z)] : 0; }
+    int relief(int x, int z) { return holds(x, z) ? relief[at(x, z)] : sea; }
     /** Passes the new heights on to the maps, once. */
     void raise() {
         java.util.Set<House> done = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());

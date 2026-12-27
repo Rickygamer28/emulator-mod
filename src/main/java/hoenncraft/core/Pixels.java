@@ -50,6 +50,65 @@ final class Pixels {
             if (near < 5) px[i] = 0;
         }
     }
+    /** The sand around a rock in the desert or on the beach, when nothing else is in the picture. */
+    static void dust(int[] px) {
+        int sand = 0, stone = 0, other = 0;
+        for (int c : px) if (c != 0) { if (isSand(c)) sand++; else if (isInk(c) || (c >> 8 & 255) > (c >> 16 & 255) + 4 || (c & 255) > (c >> 16 & 255) + 10) other++; else stone++; }
+        if (sand < 1 || stone < 30 || other * 12 > stone) return;
+        for (int i = 0; i < 256; i++) if (isSand(px[i])) px[i] = 0;
+        rinse(px);
+    }
+    private static boolean isSand(int c) {
+        int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+        return c != 0 && r > 180 && g > 140 && r - b > 58 && g - b > 38;
+    }
+    /** The water in the shade around a brown rock is grey, and small flecks of foam are no part of it either. */
+    static void rinse(int[] px) {
+        int n = 0, brown = 0;
+        for (int c : px) if (c != 0) { n++; if ((c >> 16 & 255) - (c & 255) > 12) brown++; }
+        if (brown * 2 > n) for (boolean more = true; more; ) {
+            more = false;
+            for (int i = 0; i < 256; i++) {
+                int c = px[i], x = i & 15, y = i >> 4;
+                if (c == 0 || Math.abs((c >> 16 & 255) - (c & 255)) > 12 || Math.abs((c >> 8 & 255) - (c & 255)) > 12) continue;
+                if (x == 0 || x == 15 || y == 15 || px[i - 1] == 0 || px[i + 1] == 0 || y > 0 && px[i - 16] == 0 || px[i + 16] == 0) { px[i] = 0; more = true; }
+            }
+        }
+        boolean[] seen = new boolean[256];
+        for (int s = 0; s < 256; s++) {
+            if (px[s] == 0 || seen[s]) continue;
+            int[] list = new int[256];
+            int size = 1;
+            boolean edge = false;
+            list[0] = s;
+            seen[s] = true;
+            for (int at = 0; at < size; at++) {
+                int x = list[at] & 15, y = list[at] >> 4;
+                edge |= x == 0 || y == 0 || x == 15 || y == 15;
+                for (int k = 0; k < 4; k++) {
+                    int a = x + (k == 0 ? 1 : k == 1 ? -1 : 0), b = y + (k == 2 ? 1 : k == 3 ? -1 : 0);
+                    if (a < 0 || b < 0 || a > 15 || b > 15 || px[b * 16 + a] == 0 || seen[b * 16 + a]) continue;
+                    seen[b * 16 + a] = true;
+                    list[size++] = b * 16 + a;
+                }
+            }
+            if (size < (edge ? 3 : 10)) for (int at = 0; at < size; at++) px[list[at]] = 0;
+        }
+    }
+    /** The shore along the edge of a tile of water is not something that stands in it. */
+    static void unshore(int[] px) {
+        for (int side = 0; side < 4; side++) {
+            int deep = 0, long_ = 0;
+            for (int k = 0; k < 16; k++) {
+                int n = 0;
+                while (n < 16 && px[spot(side, k, n)] != 0) n++;
+                if (n > 0) long_++;
+                if (n > deep) deep = n;
+            }
+            if (long_ >= 14 && deep <= 6) for (int k = 0; k < 16; k++) for (int n = 0; n <= deep; n++) px[spot(side, k, n)] = 0;
+        }
+    }
+    private static int spot(int side, int k, int n) { return switch (side) { case 0 -> k * 16 + n; case 1 -> k * 16 + 15 - n; case 2 -> n * 16 + k; default -> (15 - n) * 16 + k; }; }
     static boolean close(int a, int b, int by) {
         return Math.abs((a >> 16 & 255) - (b >> 16 & 255)) + Math.abs((a >> 8 & 255) - (b >> 8 & 255)) + Math.abs((a & 255) - (b & 255)) <= by;
     }

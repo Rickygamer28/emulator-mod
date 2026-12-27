@@ -87,6 +87,7 @@ public final class GameMap {
         underTile = new int[n];
         Arrays.fill(under, -1);
         pier = new boolean[n];
+        lip = new boolean[n];
         rise = new int[n];
         house = new House[n];
         thing = new Thing[n];
@@ -147,6 +148,8 @@ public final class GameMap {
     /** What a blocked tile outside is, judging by what is left of it without the ground or water behind it. */
     private Kind look(int i) {
         Kind was = kind[i];
+        // The corners of an island count as water in the game.
+        if (was == Kind.WATER && !inside() && Pixels.solid(cutout(id[i])) >= 40) return Kind.SOLID;
         if (was != Kind.TREE && was != Kind.ROCK && was != Kind.SOLID) return was;
         int[] px = cutout(id[i]);
         int n = Pixels.solid(px), ink = Pixels.ink(px), green = Pixels.green(px);
@@ -164,10 +167,24 @@ public final class GameMap {
             int[] px = picture(t);
             Set<Integer> sea = new HashSet<>();
             for (int c : picture(water)) sea.add(c);
+            // Near the shore the game draws the same water in the shade.
+            sea.addAll(shades());
             int n = 0;
             for (int c : px) for (int w : sea) if (Pixels.close(c, w, 12)) { n++; break; }
             return n >= 6;
         });
+    }
+    private Set<Integer> shades;
+    private Set<Integer> shades() {
+        if (shades == null) {
+            Map<Integer, Integer> count = new HashMap<>();
+            Set<Integer> done = new HashSet<>();
+            for (int i = 0; i < kind.length; i++) if (kind[i] == Kind.WATER && !blocked[i] && done.add(id[i])) for (int c : picture(id[i])) if (Pixels.isWet(c)) count.merge(c, 1, Integer::sum);
+            Set<Integer> out = new HashSet<>();
+            count.forEach((c, n) -> { if (n >= 24) out.add(c); });
+            shades = out;
+        }
+        return shades;
     }
     boolean isWetCell(int x, int z) {
         int i = index(x, z);
@@ -882,7 +899,7 @@ public final class GameMap {
                     int j = index(x + (k == 0 ? 1 : k == 1 ? -1 : 0), z + (k == 2 ? 1 : k == 3 ? -1 : 0));
                     if (j >= 0 && planks(j) && height[j] == height[start]) { if (!seen[j]) { seen[j] = true; all.add(j); } continue; }
                     edge++;
-                    if (j >= 0 && kind[j] == Kind.WATER) { water++; sea = j; }
+                    if (j >= 0 && kind[j] == Kind.WATER) { water++; sea = j; } else if (j >= 0 && isWetCell(j % width, j / width)) water++;
                 }
             }
             if (sea < 0 || water * 2 < edge || all.size() > 80) continue;
@@ -1048,7 +1065,8 @@ public final class GameMap {
     int[] cutout(int metatile) {
         return cutouts.computeIfAbsent(metatile, t -> {
             int[] px = tiles.pixels(primary, secondary, t, groundTiles, plainColours);
-            if (!inside() && isWetTile(t)) Pixels.dry(px);
+            if (!inside() && isWetTile(t)) { Pixels.dry(px); Pixels.unshore(px); Pixels.rinse(px); }
+            else if (!inside() && !underground()) Pixels.dust(px);
             return px;
         });
     }
@@ -1393,9 +1411,134 @@ public final class GameMap {
         }
         return wallTops[x];
     }
+    /** A corner where a ledge moves up or down a row: the land above ends there, just as it does at the ledge. */
+    final boolean[] lip;
+    private boolean isLip(int i) {
+        if (inside() || underground() || kind[i] != Kind.SOLID && kind[i] != Kind.ROCK || isWetTile(id[i])) return false;
+        Set<Integer> stone = new HashSet<>();
+        for (int k = 0; k < 9; k++) { int j = index(i % width + k % 3 - 1, i / width + k / 3 - 1); if (j >= 0 && kind[j] == Kind.LEDGE && (k & 1) == 1) for (int c : picture(id[j])) stone.add(c); }
+        if (stone.isEmpty()) return false;
+        int n = 0;
+        for (int c : picture(id[i])) if (stone.contains(c)) n++;
+        return n >= 200;
+    }
+    /** A small rock in the water is a thing by itself; a bigger one is an island, and one that reaches the land is its coast. */
+    private void sortRocks() {
+        boolean[] seen = new boolean[kind.length];
+        for (int s = 0; s < kind.length; s++) {
+            if (seen[s] || !isWetRock(s)) continue;
+            ArrayDeque<Integer> queue = new ArrayDeque<>();
+            List<Integer> cells = new ArrayList<>();
+            queue.add(s);
+            seen[s] = true;
+            int x0 = width, x1 = 0, z0 = depth, z1 = 0, n = 0, ink = 0, green = 0;
+            boolean coast = false;
+            while (!queue.isEmpty()) {
+                int i = queue.poll(), x = i % width, z = i / width;
+                cells.add(i);
+                x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z);
+                int[] px = cutout(id[i]);
+                n += Pixels.solid(px); ink += Pixels.ink(px); green += Pixels.green(px);
+                for (int[] d : new int[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                    int j = index(x + d[0], z + d[1]);
+                    if (j < 0) continue;
+                    if (isWetRock(j)) { if (!seen[j] && touches(i, j, d[0], d[1])) { seen[j] = true; queue.add(j); } }
+                    else if ((isWetTile(id[i]) ? kind[j] != Kind.WATER && !isWetTile(id[j]) : kind[j] == Kind.ROCK) && edge(px, d[0], d[1]) >= (isWetTile(id[i]) ? 8 : 3)) coast = true;
+                }
+            }
+            boolean stone = ink * 8 <= n && green * 3 <= n;
+            Kind is = stone && (coast || x1 - x0 > 1 || z1 - z0 > 1) ? Kind.ROCK : Kind.SOLID;
+            // What stands in the water stands on its surface, not on the bridge beside it.
+            for (int i : cells) { kind[i] = is; if (is == Kind.SOLID && isWetTile(id[i])) height[i] = 0; }
+        }
+    }
+    /** The top of a rock that nobody can get to is part of the rock. */
+    private void fillTops() {
+        boolean[] seen = new boolean[kind.length], busy = new boolean[kind.length];
+        for (Warp w : warps) if (index(w.x, w.z) >= 0) busy[index(w.x, w.z)] = true;
+        for (Events.Person p : events.people) if (index(p.x(), p.z()) >= 0) busy[index(p.x(), p.z())] = true;
+        for (Events.Trigger t : events.triggers) if (index(t.x(), t.z()) >= 0) busy[index(t.x(), t.z())] = true;
+        for (Events.Sign t : events.signs) if (index(t.x(), t.z()) >= 0) busy[index(t.x(), t.z())] = true;
+        for (int s = 0; s < kind.length; s++) {
+            if (seen[s] || blocked[s] || kind[s] != Kind.GROUND) continue;
+            ArrayDeque<Integer> queue = new ArrayDeque<>();
+            List<Integer> cells = new ArrayList<>();
+            queue.add(s);
+            seen[s] = true;
+            boolean closed = true;
+            while (!queue.isEmpty()) {
+                int i = queue.poll(), x = i % width, z = i / width;
+                cells.add(i);
+                closed &= !busy[i] && x > 0 && z > 0 && x < width - 1 && z < depth - 1;
+                for (int[] d : new int[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                    int j = index(x + d[0], z + d[1]);
+                    if (j < 0) continue;
+                    if (blocked[j]) { closed &= kind[j] == Kind.ROCK; continue; }
+                    closed &= kind[j] == Kind.GROUND;
+                    if (!seen[j]) { seen[j] = true; queue.add(j); }
+                }
+            }
+            if (closed && cells.size() <= 40) for (int i : cells) { kind[i] = Kind.ROCK; blocked[i] = true; }
+        }
+    }
+    private final Map<Integer, int[]> stones = new ConcurrentHashMap<>();
+    /** A piece of rock, with the stone carried on where the picture shows water beside it. */
+    int[] stone(int metatile) {
+        if (inside() || underground()) return picture(metatile);
+        return stones.computeIfAbsent(metatile, t -> {
+            int[] px = isWetTile(t) ? cutout(t).clone() : picture(t).clone();
+            Pixels.dust(px);
+            Pixels.rinse(px);
+            if (Pixels.solid(px) < 16) return picture(t);
+            for (boolean more = true; more; ) {
+                more = false;
+                int[] was = px.clone();
+                for (int i = 0; i < 256; i++) {
+                    if (was[i] != 0) continue;
+                    int x = i & 15, y = i >> 4;
+                    // From two pixels in, so that the stone keeps its grain instead of turning into stripes.
+                    for (int k = 0; k < 4 && px[i] == 0; k++) {
+                        int dx = k == 0 ? 1 : k == 1 ? -1 : 0, dy = k == 2 ? 1 : k == 3 ? -1 : 0, a = x + dx, b = y + dy;
+                        if (a < 0 || b < 0 || a > 15 || b > 15 || was[b * 16 + a] == 0) continue;
+                        int in = 1 + ((x * 7 + y * 11) & 3), c = Math.max(0, Math.min(15, a + dx * in)), d = Math.max(0, Math.min(15, b + dy * in));
+                        px[i] = was[d * 16 + c] != 0 ? was[d * 16 + c] : was[b * 16 + a];
+                        more = true;
+                    }
+                }
+            }
+            return px;
+        });
+    }
+    private boolean isWetRock(int i) { return blocked[i] && house[i] == null && (kind[i] == Kind.ROCK || kind[i] == Kind.SOLID) && (isWetTile(id[i]) || isDusty(id[i])); }
+    private final Map<Integer, Boolean> dusty = new HashMap<>();
+    /** A piece of rock on sand. */
+    private boolean isDusty(int metatile) {
+        return !inside() && !underground() && dusty.computeIfAbsent(metatile, t -> { int[] px = picture(t).clone(); Pixels.dust(px); int n = Pixels.solid(px); return n < 256 && n > 0; });
+    }
+    /** A rock that stands by itself, in the water or on sand. */
+    boolean isLoneRock(int x, int z) { int i = index(x, z); return isWetCell(x, z) || i >= 0 && isWetRock(i) && kind[i] == Kind.SOLID; }
+    private static int edge(int[] px, int dx, int dz) {
+        int n = 0;
+        for (int k = 0; k < 16; k++) if (px[dx != 0 ? k * 16 + (dx > 0 ? 15 : 0) : (dz > 0 ? 240 : 0) + k] != 0) n++;
+        return n;
+    }
+    /** Rocks in the water only hang together where they are really drawn as one. */
+    private boolean touches(int i, int j, int dx, int dz) {
+        if (inside() || !isWetTile(id[i]) && !isWetTile(id[j]) && !isDusty(id[i]) && !isDusty(id[j])) return true;
+        int[] a = cutout(id[i]), b = cutout(id[j]);
+        int n = 0;
+        for (int k = 0; k < 16; k++) {
+            int p = dx != 0 ? k * 16 + (dx > 0 ? 15 : 0) : (dz > 0 ? 240 : 0) + k, q = dx != 0 ? k * 16 + (dx > 0 ? 0 : 15) : (dz > 0 ? 0 : 240) + k;
+            if (a[p] != 0 && b[q] != 0) n++;
+        }
+        return n >= 3;
+    }
     /** Rise 0 means level with higher ground beside it, like the edge of a cliff seen from above. */
     private void computeRise() {
         boolean[] seen = new boolean[kind.length];
+        if (!inside()) sortRocks();
+        if (!inside() && !underground()) fillTops();
+        for (int s = 0; s < kind.length; s++) if (isLip(s)) { lip[s] = seen[s] = true; kind[s] = Kind.ROCK; rise[s] = 0; }
         for (int s = 0; s < kind.length; s++) {
             if (kind[s] == Kind.TREE) rise[s] = 2;
             if (kind[s] == Kind.SIGN) rise[s] = 1;
@@ -1409,13 +1552,11 @@ public final class GameMap {
                 cells.add(i);
                 for (int[] d : new int[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
                     int j = index(x + d[0], z + d[1]);
-                    if (j < 0 || seen[j] || kind[j] != Kind.SOLID && kind[j] != Kind.ROCK) continue;
+                    if (j < 0 || seen[j] || kind[j] != Kind.SOLID && kind[j] != Kind.ROCK || !touches(i, j, d[0], d[1])) continue;
                     seen[j] = true;
                     queue.add(j);
                 }
             }
-            boolean allWet = !inside();
-            for (int i : cells) allWet &= isWetTile(id[i]) || kind[i] == Kind.SOLID;
             for (int i : cells) {
                 int x = i % width, z = i / width;
                 rise[i] = isWall(x, z) ? 2 : 1;
@@ -1424,7 +1565,7 @@ public final class GameMap {
                     if (kind[i] == Kind.ROCK && j >= 0 && walkable(x + dx, z + dz) && height[j] < height[i]) rise[i] = 0;
                 }
                 // A boulder by itself, rather than a piece of cliff.
-                if (kind[i] == Kind.ROCK && (cells.size() <= 2 || allWet && cells.size() <= 40) && (isWetTile(id[i]) || Pixels.solid(cutout(id[i])) < 235)) kind[i] = Kind.SOLID;
+                if (kind[i] == Kind.ROCK && cells.size() <= 2 && !isWetTile(id[i]) && Pixels.solid(cutout(id[i])) < 235) kind[i] = Kind.SOLID;
             }
         }
     }

@@ -26,6 +26,7 @@ public final class World {
     private final GameMap home;
     public final Art art = new Art();
     /** The shape of the land: Hoenn itself first, then the woods and mountain tops that are maps of their own. */
+    List<Land> lands() { return lands; }
     private final List<Land> lands = new ArrayList<>();
     private final Map<Land, List<GameMap>> landMaps = new HashMap<>();
     /** The maps whose land is being shaped at the moment. */
@@ -482,7 +483,7 @@ public final class World {
         boolean corner = sx == 0 && sz == 0;
         foundation(c, top);
         switch (kind) {
-            case WATER -> sea(c, m, id, x, z, sx, sz);
+            case WATER -> sea(c, m, id, x, z, sx, sz, top);
             case GRASS, LONG_GRASS -> {
                 int[] blades = m.blades(id);
                 int n = Pixels.solid(blades);
@@ -513,8 +514,8 @@ public final class World {
                 } else if (m.isWall(lx, lz)) wall(c, m, lx, lz, sx, sz, top);
                 else if (m.index(lx, lz) >= 0 && m.isLoose(lx, lz)) object(c, m, lx, lz, sx, sz, top);
                 else {
-                    int[] px = m.picture(id);
-                    c[top] = "dirt";
+                    int[] px = m.stone(id);
+                    c[top] = rock(m, id, px, 0, sx, sz);
                     Land land = m.cave() || m.inside() ? null : land(x, z);
                     // Rock goes on upwards, into a mountain.
                     int high = 2 + (land == null ? 0 : land.lift(x, z, sx, sz));
@@ -561,15 +562,15 @@ public final class World {
         int low = GROUND + m.under[i];
         for (int y = low; y < top; y++) c[y] = null;
         if (m.pier[i]) {
-            sea(c, m, m.underTile[i], m.worldX + i % m.width, m.worldZ + i / m.width, sx, sz);
+            sea(c, m, m.underTile[i], m.worldX + i % m.width, m.worldZ + i / m.width, sx, sz, low);
             // Posts at the sides of the pier.
-            if (m.post(i, sx, sz)) for (int y = top - 1; y > FLOOR && (y >= GROUND || "water".equals(c[y])); y--) c[y] = "dark_oak_fence[waterlogged=" + (y <= GROUND) + "]";
+            if (m.post(i, sx, sz)) for (int y = top - 1; y > FLOOR && (y >= low || "water".equals(c[y])); y--) c[y] = "dark_oak_fence[waterlogged=" + (y <= low) + "]";
         } else {
             foundation(c, low);
             c[low] = ground(m, m.underTile[i], sx, sz);
         }
         c[top] = "hoenncraft:deck";
-        if (sx == 0 && sz == 0) Stairs.deck(m.picture(m.id[i])).forEach((spot, piece) -> c[top - 1] = art.block(Art.Family.OVER, piece));
+        if (sx == 0 && sz == 0) Stairs.deck(m.picture(m.id[i]), m.isWetTile(m.id[i])).forEach((spot, piece) -> c[top - 1] = art.block(Art.Family.OVER, piece));
     }
 
     /** Real steps through the opening of a wall. Going down, they need a hole in the floor. */
@@ -585,18 +586,18 @@ public final class World {
         return solid(new Art.Skin(Pixels.quarter(px, sx, 0), cap, cap, cap, cap));
     }
 
-    private void sea(String[] c, GameMap m, int id, int x, int z, int sx, int sz) {
+    private void sea(String[] c, GameMap m, int id, int x, int z, int sx, int sz, int top) {
         Land land = land(x, z);
-        int bx = x * 2 + sx, bz = z * 2 + sz, deep = land == null ? 3 : Math.min(GROUND - FLOOR - 2, land.depth(x, z) + (land.depth(x, z) > 4 ? Land.hash(bx, bz) & 1 : 0)), roll = Land.hash(bz, bx) >>> 8 & 63;
-        java.util.Arrays.fill(c, FLOOR + 1, GROUND, null);
-        for (int y = FLOOR + 1; y < GROUND - deep; y++) c[y] = "dirt";
+        int bx = x * 2 + sx, bz = z * 2 + sz, deep = land == null ? 3 : Math.min(top - FLOOR - 2, land.depth(x, z) + (land.depth(x, z) > 4 ? Land.hash(bx, bz) & 1 : 0)), roll = Land.hash(bz, bx) >>> 8 & 63;
+        java.util.Arrays.fill(c, FLOOR + 1, top, null);
+        for (int y = FLOOR + 1; y < top - deep; y++) c[y] = "dirt";
         // Sand, with gravel and rocks here and there, and grass where the light still reaches.
         float patch = Land.noise(x, z, 7);
-        c[GROUND - deep] = patch > 0.72F ? "gravel" : patch < 0.2F ? "sandstone" : "sand";
-        for (int y = GROUND - deep + 1; y < GROUND; y++) c[y] = "water";
-        if (deep > 4 && roll < 3) { c[GROUND - deep + 1] = "stone"; if (roll == 0 && deep > 6) c[GROUND - deep + 2] = "stone"; }
-        else if (deep > 3 && roll < 14 && patch < 0.6F && patch >= 0.2F) c[GROUND - deep + 1] = "seagrass";
-        c[GROUND] = remember(m, 1, id, sx, sz, () -> art.block(Art.Family.FLAT, Pixels.quarter(m.picture(id), sx, sz)));
+        c[top - deep] = patch > 0.72F ? "gravel" : patch < 0.2F ? "sandstone" : "sand";
+        for (int y = top - deep + 1; y < top; y++) c[y] = "water";
+        if (deep > 4 && roll < 3) { c[top - deep + 1] = "stone"; if (roll == 0 && deep > 6) c[top - deep + 2] = "stone"; }
+        else if (deep > 3 && roll < 14 && patch < 0.6F && patch >= 0.2F) c[top - deep + 1] = "seagrass";
+        c[top] = remember(m, 1, id, sx, sz, () -> art.block(Art.Family.FLAT, Pixels.quarter(m.picture(id), sx, sz)));
     }
 
     /** The piece of rock that Hoenn has most of. */
@@ -660,8 +661,8 @@ public final class World {
     private void object(String[] c, GameMap m, int x, int z, int sx, int sz, int top) {
         int i = m.index(x, z);
         if (m.isWetCell(x, z)) {
-            sea(c, m, m.water, m.worldX + x, m.worldZ + z, sx, sz);
-            pieces(c, m, i, sx, sz, GROUND, Art.Family.OBJECT, true);
+            sea(c, m, m.water, m.worldX + x, m.worldZ + z, sx, sz, top);
+            pieces(c, m, i, sx, sz, top, Art.Family.OBJECT, true);
             return;
         }
         boolean flat = m.thing[i] != null && m.thing[i].form == Thing.Form.FLAT;
@@ -689,7 +690,7 @@ public final class World {
         int here = m.index(x, z), back = m.index(x, z - 1);
         boolean face = back >= 0 && m.walkable(x, z - 1) && m.height[back] == m.height[here];
         int cover = face ? m.id[back] : -1;
-        int[] rock = m.picture(id);
+        int[] rock = m.stone(id);
         c[top] = remember(m, 6 + cover * 16, id, sx, sz, () -> upright(rock, sx, sz, 0, Pixels.quarter(face ? m.floor(cover) : rock, sx, sz)));
         for (int y = top - 5; y < top - 1; y++) c[y] = rock(m, id, rock, y, sx, sz);
         c[top - 1] = remember(m, 7, id, sx, sz, () -> upright(rock, sx, sz, 1, Pixels.quarter(rock, sx, 1)));

@@ -214,12 +214,12 @@ public class Thing {
     }
 
     /** A rock: no dark outline, and nothing in its upper corners. */
-    boolean isBoulder(boolean inside) {
+    boolean isBoulder(boolean inside, boolean wet) {
         if (inside || w > 64 || h > 32 || Pixels.green(px) * 3 > Pixels.solid(px)) return false;
         int top = first(), bottom = last(), ink = 0, n = 0, widest = 0;
         for (int c : px) if (c != 0) { n++; if (Pixels.isInk(c)) ink++; }
         for (int y = top; y < bottom; y++) if (left(y) >= 0) widest = Math.max(widest, right(y) - left(y));
-        if (n < 60 || ink * 8 > n || left(top) < 0) return false;
+        if (n < 60 || !wet && ink * 8 > n || left(top) < 0) return false;
         int peak = right(top + Math.min(1, bottom - top - 1)) - left(top + Math.min(1, bottom - top - 1));
         // The corner of a cliff has its top on one side.
         int middle = left(top + Math.min(1, bottom - top - 1)) * 2 + peak;

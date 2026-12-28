@@ -76,6 +76,27 @@ final class StoryRun {
         } catch (ReflectiveOperationException e) { HoennCraft.LOG.error("STORY no starter screen", e); }
     }
 
+    /** The first room there is, around the battle that is going on. */
+    private static void inside(Object arena) throws ReflectiveOperationException {
+        var world = hoenncraft.GameFile.world();
+        var room = world.maps.stream().filter(m -> m.inside() && m.width > 6).findFirst().orElseThrow();
+        var at = world.spot(room, room.width / 2, room.depth / 2);
+        var field = new hoenncraft.core.Field(world, (int) at.x(), (int) Math.floor(at.y() + 0.01), (int) at.z(), 0, -1, java.util.List.of());
+        HoennCraft.LOG.info("STORY arena room kind {} blocks {} wall {}", field.kind, field.blocks.size(), field.wall != null);
+        for (String name : new String[] {"field", "built", "tops"}) {
+            var f = arena.getClass().getDeclaredField(name);
+            f.setAccessible(true);
+            if (name.equals("field")) f.set(arena, field);
+            if (name.equals("built")) f.set(arena, false);
+            if (name.equals("tops") && field.ground != null) {
+                var top = arena.getClass().getDeclaredMethod("top", String.class);
+                top.setAccessible(true);
+                Object all = f.get(arena);
+                for (int i = 0; i < 4; i++) java.lang.reflect.Array.set(all, i, top.invoke(arena, field.ground[i]));
+            }
+        }
+    }
+
     /** The same battle in a cave, in a building and at the bottom of the sea. */
     private static void elsewhere(Minecraft mc) {
         if (!PARTS[part].name.equals("won") || ticks > 80 || ticks % 20 != 0) return;
@@ -90,6 +111,7 @@ final class StoryRun {
             arena.setAccessible(true);
             var paint = arena.get(looks).getClass().getDeclaredMethod("paint", int.class);
             paint.setAccessible(true);
+            if (k == 2) inside(arena.get(looks));
             paint.invoke(arena.get(looks), k);
         } catch (ReflectiveOperationException e) { HoennCraft.LOG.error("STORY no arena", e); }
     }

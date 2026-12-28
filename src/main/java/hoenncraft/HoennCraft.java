@@ -88,6 +88,7 @@ public final class HoennCraft {
         NeoForge.EVENT_BUS.addListener((ServerStoppedEvent e) -> Adventure.clear());
         NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post e) -> { Adventure.serverTick(); if (e.getServer().getTickCount() % 100 == 0 && !e.getServer().getPlayerList().getPlayers().isEmpty()) Adventure.compare(e.getServer()); });
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.EntityJoinLevelEvent e) -> { if (e.loadedFromDisk() && e.getLevel().dimension() == HOENN && Adventure.stray(e.getEntity())) e.setCanceled(true); });
+        Guard.register(NeoForge.EVENT_BUS);
         NeoForge.EVENT_BUS.addListener(HoennCraft::commands);
         NeoForge.EVENT_BUS.addListener(HoennCraft::tick);
         NeoForge.EVENT_BUS.addListener(HoennCraft::login);

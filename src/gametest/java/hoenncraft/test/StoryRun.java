@@ -57,6 +57,7 @@ final class StoryRun {
         new Part("starters", 30, false, null, null),
         new Part("starter", 60, false, null, null),
         new Part("bye", 30, false, a -> { }, null),
+        new Part("guard", 30, false, null, null),
     };
     private static int part = -1, ticks;
 
@@ -150,6 +151,14 @@ final class StoryRun {
             if (p.name.equals("starters")) starters(mc);
             if (p.name.equals("starter") && mc.screen != null) { mc.screen.keyPressed(262, 0, 0); mc.screen.keyPressed(257, 0, 0); }
             if (p.name.equals("bye")) mc.setScreen(null);
+            if (p.name.equals("guard")) mc.getSingleplayerServer().execute(() -> {
+                ServerPlayer me = player(mc);
+                var under = me.blockPosition().below();
+                me.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+                boolean broke = me.gameMode.destroyBlock(under), gone = me.level().getBlockState(under).isAir();
+                me.setGameMode(net.minecraft.world.level.GameType.CREATIVE);
+                HoennCraft.LOG.info("STORY guard: survival broke {} gone {}, creative broke {}", broke, gone, me.gameMode.destroyBlock(under));
+            });
             if (p.what != null) mc.getSingleplayerServer().execute(() -> p.what.accept(Adventure.of(player(mc))));
             return true;
         }

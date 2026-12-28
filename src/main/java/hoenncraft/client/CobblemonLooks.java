@@ -149,7 +149,7 @@ final class CobblemonLooks implements Looks {
             return;
         }
         boolean before = arena.on();
-        arena.tick(mc.level, all);
+        arena.tick(mc.level, all, mine != null && foe != null ? foe.position().subtract(mine.position()) : me.getLookAngle());
         boolean cut = arena.on() && !before;
         // While somebody is switched, the picture stays as it was.
         if (mine != null && foe != null || eye == null) {

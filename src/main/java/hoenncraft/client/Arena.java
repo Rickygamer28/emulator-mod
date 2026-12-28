@@ -3,12 +3,16 @@ package hoenncraft.client;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferUploader;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.Tesselator;
+import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import hoenncraft.GameFile;
 import hoenncraft.HoennCraft;
+import hoenncraft.HoennGenerator;
+import hoenncraft.core.Field;
 import hoenncraft.core.World;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -19,18 +23,17 @@ import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
-import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import org.joml.Matrix4f;
 import org.joml.Matrix4fStack;
 
 /**
@@ -39,7 +42,7 @@ import org.joml.Matrix4fStack;
  * Nothing in the world changes and nobody is moved; the Pokemon stand where they stood.
  */
 final class Arena {
-    private static final int REACH = 26;
+    private static final int REACH = Field.FAR;
     /** Where one of them stands. */
     private static final class Spot {
         int id;
@@ -47,7 +50,10 @@ final class Arena {
         float r;
     }
     private final List<Spot> spots = new ArrayList<>();
-    private final BlockState[] ground = new BlockState[4];
+    private Field field;
+    private int bx, bz;
+    private VertexBuffer scene, sky;
+    private boolean built, painted;
     private boolean water;
     /** 0 under the open sky, 1 in a cave, 2 in a building, 3 under water. */
     private int kind;
@@ -65,12 +71,20 @@ final class Arena {
         on = false;
         spots.clear();
         seen = List.of();
+        field = null;
+        known.clear();
+        if (scene != null) scene.close();
+        if (sky != null) sky.close();
+        scene = sky = null;
     }
     /** Those who fight. Their shadows are drawn here, so that nobody else leaves one behind. */
     private List<? extends Entity> seen = List.of();
 
-    /** @param fighters everybody who takes part and can be seen */
-    void tick(Level level, List<? extends Entity> fighters) {
+    /**
+     * @param fighters everybody who takes part and can be seen
+     * @param way from the player's side to the other
+     */
+    void tick(Level level, List<? extends Entity> fighters, Vec3 way) {
         if (broken || shaders()) { off(); return; }
         if (!on && fighters.size() < 2) return;
         seen = List.copyOf(fighters);
@@ -89,11 +103,15 @@ final class Arena {
         }
         spots.removeIf(s -> spots.size() > 2 && fighters.stream().noneMatch(e -> e.getId() == s.id));
         if (spots.isEmpty()) return;
-        double x = 0, z = 0;
-        floor = 999;
-        for (Spot s : spots) { x += s.x; z += s.z; floor = Math.min(floor, s.y - 0.12); }
+        // Once it has begun, the place stays where it is; only when somebody ends up lower it follows them down.
+        double x = 0, z = 0, low = 999;
+        for (Spot s : spots) { x += s.x; z += s.z; low = Math.min(low, s.y - 0.12); }
+        floor = on ? Math.min(floor, low) : low;
+        if (on) return;
         middle = new Vec3(x / spots.size(), floor, z / spots.size());
-        if (!on) { on = true; veil = 1; look(level); }
+        on = true;
+        veil = 1;
+        look(way);
     }
 
     /** The height of the ground below somebody, who may be flying. */
@@ -114,28 +132,18 @@ final class Arena {
 
     // ---- what it is made of ----
 
-    private void look(Level level) {
+    private void look(Vec3 way) {
         World world = GameFile.world();
-        World.Cell cell = world == null ? null : world.cell(Mth.floor(middle.x), Mth.floor(middle.z));
-        kind = cell == null ? 0 : cell.map().inside() ? 2 : cell.map().type == 4 ? 1 : cell.map().type == 5 ? 3 : 0;
-        // The most common piece of ground around here, four blocks at a time as in the game.
-        Map<List<BlockState>, Integer> count = new HashMap<>();
-        int wet = 0;
-        for (Spot s : spots) for (int dz = -4; dz <= 4; dz++) for (int dx = -4; dx <= 4; dx++) {
-            List<BlockState> four = new ArrayList<>();
-            for (int k = 0; k < 4; k++) {
-                BlockPos at = new BlockPos((Mth.floor(s.x) >> 1) * 2 + dx * 2 + k % 2, Mth.floor(s.y - 0.05), (Mth.floor(s.z) >> 1) * 2 + dz * 2 + k / 2);
-                BlockState b = level.getBlockState(at);
-                if (!b.getFluidState().isEmpty()) wet++;
-                else if (b.isFaceSturdy(level, at, Direction.UP) && !level.getBlockState(at.above()).isFaceSturdy(level, at.above(), Direction.UP)) four.add(b);
-            }
-            if (four.size() == 4) count.merge(four, dx * dx + dz * dz < 5 ? 3 : 1, Integer::sum);
-        }
-        List<BlockState> most = count.entrySet().stream().max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElse(null);
-        water = most == null ? wet > 0 : wet > count.size() * 8;
-        for (int k = 0; k < 4; k++) { ground[k] = water || most == null ? null : most.get(k); tops[k] = ground[k] == null ? null : top(ground[k]); }
+        bx = Mth.floor(middle.x);
+        bz = Mth.floor(middle.z);
+        List<double[]> stand = new ArrayList<>();
+        for (Spot s : spots) stand.add(new double[] {s.x - bx, s.z - bz, s.r});
+        field = world == null ? null : new Field(world, bx, (int) Math.round(floor + 0.12), bz, way.x, way.z, stand);
+        water = field != null && field.water;
+        for (int k = 0; k < 4; k++) tops[k] = field == null || field.ground == null ? null : top(field.ground[k]);
         plain = water ? 0x4890D8 : average();
-        paint(kind);
+        paint(field == null ? 0 : field.kind);
+        built = false;
     }
     /** Colours for the open air, a cave, a building or the bottom of the sea, all taken from the ground itself. */
     void paint(int kind) {
@@ -148,22 +156,25 @@ final class Arena {
             case 3 -> { high = 0x5098D8; low = 0x184878; far = 0x205890; near = 0x103860; }
             default -> { high = 0x70B0F0; low = 0xE0F4F8; far = mix(mix(plain, 0x306050, 0.4F), 0xD0ECF4, 0.45F); near = mix(plain, 0x204838, 0.5F); }
         }
+        painted = false;
     }
 
-    /** The upper side of a block: its picture and where each corner of the block is in it. */
+    /** One side of a block: its picture and where each corner of the block is in it. */
     private record Top(TextureAtlasSprite sprite, float[] u, float[] v) { }
     private final Top[] tops = new Top[4];
-    private static Top top(BlockState state) {
+    private final Map<String, Top> known = new HashMap<>();
+    private Top top(String block) { return known.computeIfAbsent(block, b -> top(HoennGenerator.state(b), Direction.UP)); }
+    private static Top top(BlockState state, Direction side) {
         var model = Minecraft.getInstance().getBlockRenderer().getBlockModel(state);
-        List<BakedQuad> quads = new ArrayList<>(model.getQuads(state, Direction.UP, RandomSource.create(42)));
-        if (quads.isEmpty()) for (BakedQuad q : model.getQuads(state, null, RandomSource.create(42))) if (q.getDirection() == Direction.UP) quads.add(q);
+        List<BakedQuad> quads = new ArrayList<>(model.getQuads(state, side, RandomSource.create(42)));
+        if (quads.isEmpty()) for (BakedQuad q : model.getQuads(state, null, RandomSource.create(42))) if (q.getDirection() == side) quads.add(q);
         if (quads.isEmpty()) return null;
         BakedQuad q = quads.get(0);
         int[] data = q.getVertices();
         int stride = data.length / 4;
         float[] u = new float[4], v = new float[4];
         for (int k = 0; k < 4; k++) {
-            float x = Float.intBitsToFloat(data[k * stride]), z = Float.intBitsToFloat(data[k * stride + 2]);
+            float x = Float.intBitsToFloat(data[k * stride]), z = Float.intBitsToFloat(data[k * stride + (side == Direction.UP ? 2 : 1)]);
             int corner = (x > 0.5F ? 1 : 0) + (z > 0.5F ? 2 : 0);
             u[corner] = Float.intBitsToFloat(data[k * stride + 4]);
             v[corner] = Float.intBitsToFloat(data[k * stride + 5]);
@@ -209,10 +220,21 @@ final class Arena {
             RenderSystem.clear(256, Minecraft.ON_OSX);
             Minecraft.getInstance().getEntityRenderDispatcher().setRenderShadow(false);
             RenderSystem.disableBlend();
+            build();
+            Matrix4f at = new Matrix4f(event.getModelViewMatrix()).translate((float) (bx - cx), (float) (floor - cy), (float) (bz - cz));
+            sky.bind();
+            sky.drawWithShader(at, event.getProjectionMatrix(), GameRenderer.getPositionColorShader());
+            if (scene != null) {
+                RenderSystem.enableBlend();
+                RenderSystem.defaultBlendFunc();
+                RenderSystem.setShaderTexture(0, TextureAtlas.LOCATION_BLOCKS);
+                scene.bind();
+                scene.drawWithShader(at, event.getProjectionMatrix(), GameRenderer.getPositionTexColorShader());
+                RenderSystem.disableBlend();
+            }
+            VertexBuffer.unbind();
             RenderSystem.setShader(GameRenderer::getPositionColorShader);
             out = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-            backdrop();
-            if (tops[0] == null) lawn();
             for (Spot s : spots) {
                 // Two that stand close together each have a smaller one.
                 float room = s.r;
@@ -220,20 +242,13 @@ final class Arena {
                 platform(s, Math.max(0.9F, room));
             }
             send();
-            if (tops[0] != null) {
-                RenderSystem.setShaderTexture(0, TextureAtlas.LOCATION_BLOCKS);
-                RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
-                out = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
-                pictures();
-                send();
-            }
             // Further away the ground loses itself in the distance.
             RenderSystem.enableBlend();
             RenderSystem.defaultBlendFunc();
             RenderSystem.depthMask(false);
             RenderSystem.setShader(GameRenderer::getPositionColorShader);
             out = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-            haze();
+            if (field == null || field.wall == null) haze();
             shadows(event.getPartialTick().getGameTimeDeltaPartialTick(false));
             send();
         } catch (RuntimeException | LinkageError e) {
@@ -255,6 +270,68 @@ final class Arena {
     private void put(double x, double y, double z, int rgb, int alpha) { out.addVertex((float) (x - cx), (float) (y - cy), (float) (z - cz)).setColor(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255, alpha); }
     private void flat(double x0, double z0, double x1, double z1, double y, int rgb) { put(x0, y, z0, rgb, 255); put(x0, y, z1, rgb, 255); put(x1, y, z1, rgb, 255); put(x1, y, z0, rgb, 255); }
 
+    /** Everything that stays the same during a battle is put together once, counted from the middle block. */
+    private void build() {
+        if (built && painted) return;
+        double ex = cx, ey = cy, ez = cz;
+        cx = bx; cy = floor; cz = bz;
+        try {
+            if (!painted) {
+                sky = upload(sky, DefaultVertexFormat.POSITION_COLOR, () -> { backdrop(); lawn(); });
+                painted = true;
+            }
+            if (!built) {
+                scene = field == null ? null : upload(scene, DefaultVertexFormat.POSITION_TEX_COLOR, () -> { pictures(); walls(); for (Field.Put p : field.blocks) block(p); });
+                built = true;
+            }
+        } finally { cx = ex; cy = ey; cz = ez; }
+    }
+    private VertexBuffer upload(VertexBuffer old, VertexFormat format, Runnable draw) {
+        if (old != null) old.close();
+        try (ByteBufferBuilder memory = new ByteBufferBuilder(1 << 21)) {
+            out = new BufferBuilder(memory, VertexFormat.Mode.QUADS, format);
+            draw.run();
+            MeshData mesh = out.build();
+            if (mesh == null) return null;
+            VertexBuffer made = new VertexBuffer(VertexBuffer.Usage.STATIC);
+            made.bind();
+            made.upload(mesh);
+            VertexBuffer.unbind();
+            return made;
+        }
+    }
+    private static final Direction[] SIDES = {Direction.UP, Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST, Direction.DOWN};
+    private void block(Field.Put p) {
+        BlockState state = HoennGenerator.state(p.block());
+        var model = Minecraft.getInstance().getBlockRenderer().getBlockModel(state);
+        RandomSource random = RandomSource.create(42);
+        for (int k = 0; k < 6; k++) if ((p.faces() >> k & 1) == 1) for (BakedQuad q : model.getQuads(state, SIDES[k], random)) quad(q, p);
+        if (p.faces() == Field.ALL) for (BakedQuad q : model.getQuads(state, null, random)) quad(q, p);
+    }
+    private void quad(BakedQuad q, Field.Put p) {
+        int[] data = q.getVertices();
+        int stride = data.length / 4;
+        int shade = (int) (255 * (q.isShade() ? switch (q.getDirection()) { case UP -> 1F; case DOWN -> 0.5F; case NORTH, SOUTH -> 0.8F; default -> 0.65F; } : 1F) * (kind == 1 ? 0.86F : 1));
+        for (int k = 0; k < 4; k++) out.addVertex(p.x() + Float.intBitsToFloat(data[k * stride]), p.y() + Float.intBitsToFloat(data[k * stride + 1]), p.z() + Float.intBitsToFloat(data[k * stride + 2]))
+            .setUv(Float.intBitsToFloat(data[k * stride + 4]), Float.intBitsToFloat(data[k * stride + 5])).setColor(shade, shade, shade, 255);
+    }
+    /** The walls of the building, a little larger than life. */
+    private void walls() {
+        if (field.wall == null) return;
+        int n = 16;
+        float r = Field.ROOM, size = 2 * r / n;
+        for (int k = 0; k < n; k++) for (int y = 0; y < 4; y++) {
+            String b = field.wall[k & 1][y];
+            Top t = known.computeIfAbsent(b + " side", x -> top(HoennGenerator.state(b), Direction.SOUTH));
+            if (t == null) continue;
+            for (int side = 0; side < 4; side++) for (int c = 0; c < 4; c++) {
+                int corner = c == 0 ? 0 : c == 1 ? 1 : c == 2 ? 3 : 2, shade = side % 2 == 0 ? 245 : 220;
+                float along = -r + (k + (corner & 1)) * size, high = (y + (corner >> 1)) * size, x = side == 0 ? along : side == 1 ? r : side == 2 ? -along : -r, z = side == 0 ? -r : side == 1 ? along : side == 2 ? r : -along;
+                out.addVertex(x, high, z).setUv(t.u[corner], t.v[corner]).setColor(shade, shade, shade, 255);
+            }
+        }
+    }
+
     /** Bands of colour like those behind every battle in the game, with hills, rocks or a wall in front of them. */
     private void backdrop() {
         int sides = 72, bands = 14;
@@ -269,12 +346,13 @@ final class Arena {
             }
             put(xa, top, za, high, 255); put(middle.x, top, middle.z, high, 255); put(middle.x, top, middle.z, high, 255); put(xb, top, zb, high, 255);
         }
+        if (field != null && field.wall != null) return;
         if (kind == 2) { for (int k = 0; k < sides; k++) { fence(k, sides, r - 0.6, 1.1, near); fence(k, sides, r - 0.7, 0.35, mix(near, 0x202038, 0.35F)); if (k % 6 == 0) fence(k, sides * 4, r - 0.5, 14, far, k * 4); } return; }
         int n = 120;
         for (int k = 0; k < n; k++) {
             double one = wave(k, n, 3, 5, 7), two = wave(k, n, 4, 9, 13);
-            fence(k, n, r - 1, step((kind == 1 ? 9 : 4.2) + one * (kind == 1 ? 5 : 2.4)), far);
-            if (!water || kind == 1) fence(k, n, r - 2, step((kind == 1 ? 3.6 : 1.7) + two * (kind == 1 ? 2.6 : 0.9)), near);
+            fence(k, n, r - 1, step((kind == 1 ? 12 : 6) + one * (kind == 1 ? 5 : 3.2)), far);
+            if (!water || kind == 1) fence(k, n, r - 2, step((kind == 1 ? 5 : 2.4) + two * (kind == 1 ? 3 : 1.2)), near);
         }
     }
     private static double step(double h) { return Math.max(0.5, Math.round(h * 2) / 2.0); }
@@ -285,21 +363,24 @@ final class Arena {
         put(xa, floor - 1, za, rgb, 255); put(xa, floor + high, za, rgb, 255); put(xb, floor + high, zb, rgb, 255); put(xb, floor - 1, zb, rgb, 255);
     }
 
+    /** What the ground is made of at one place: null as in the middle, "" for water. */
+    private String floor(int dx, int dz) { return field == null || dx < -REACH || dz < -REACH || dx >= REACH || dz >= REACH ? null : field.floor[(dz + REACH) * Field.SIDE + dx + REACH]; }
+    private static boolean outside(int dx, int dz) { return dx * dx + dz * dz > REACH * REACH; }
     /** Water, or ground that has no picture. */
     private void lawn() {
-        int x0 = Mth.floor(middle.x), z0 = Mth.floor(middle.z);
         for (int dz = -REACH; dz <= REACH; dz++) for (int dx = -REACH; dx <= REACH; dx++) {
-            if (dx * dx + dz * dz > REACH * REACH) continue;
-            int x = x0 + dx, z = z0 + dz, wave = Math.floorMod(x + (z & 1) * 3 + (z >> 1) * 5, 7);
-            flat(x, z, x + 1, z + 1, floor, wave == 0 ? mix(plain, 0xFFFFFF, 0.25F) : wave == 3 ? mix(plain, 0x103070, 0.12F) : plain);
+            String own = floor(dx, dz);
+            if (outside(dx, dz) || own == null && tops[0] != null || own != null && !own.isEmpty()) continue;
+            int x = bx + dx, z = bz + dz, wave = Math.floorMod(x + (z & 1) * 3 + (z >> 1) * 5, 7), c = water || own != null ? 0x4890D8 : plain;
+            flat(x, z, x + 1, z + 1, floor, wave == 0 ? mix(c, 0xFFFFFF, 0.25F) : wave == 3 ? mix(c, 0x103070, 0.12F) : c);
         }
     }
     private void pictures() {
-        int x0 = Mth.floor(middle.x), z0 = Mth.floor(middle.z);
         for (int dz = -REACH; dz <= REACH; dz++) for (int dx = -REACH; dx <= REACH; dx++) {
-            if (dx * dx + dz * dz > REACH * REACH) continue;
-            int x = x0 + dx, z = z0 + dz;
-            Top t = tops[(x & 1) + (z & 1) * 2];
+            if (outside(dx, dz) || field.wall != null && (dx < -Field.ROOM || dz < -Field.ROOM || dx >= Field.ROOM || dz >= Field.ROOM)) continue;
+            int x = bx + dx, z = bz + dz;
+            String own = floor(dx, dz);
+            Top t = own == null ? tops[(x & 1) + (z & 1) * 2] : own.isEmpty() ? null : top(own);
             if (t == null) continue;
             corner(x, z, t, 0); corner(x, z, t, 2); corner(x, z, t, 3); corner(x, z, t, 1);
         }
@@ -309,7 +390,7 @@ final class Arena {
     }
     private void haze() {
         int sides = 48;
-        double from = 10, to = REACH + 1, y = floor + 0.01;
+        double from = 17, to = REACH + 1, y = floor + 0.01;
         for (int k = 0; k < sides; k++) {
             double a = Math.PI * 2 * k / sides, b = Math.PI * 2 * (k + 1) / sides;
             int c = water || kind != 0 ? low : mix(plain, low, 0.55F);

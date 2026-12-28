@@ -873,6 +873,32 @@ public final class World {
      * A tree is two tiles wide and two tall in the picture. It becomes one model standing on the same 2x2 cells, with
      * the picture on all four sides. This works out which corner of its tree a cell is.
      */
+    /** One whole thing that stands somewhere, in cells of the world. */
+    record Standing(String kind, int x0, int z0, int x1, int z1) { }
+    /** @param only the room it has to be in, or null outside */
+    Standing standing(int x, int z, GameMap only) {
+        GameMap m = at(x, z);
+        if (only != null && m != only || m == null && x >= INTERIORS_X - 5000) return null;
+        int i = m == null ? -1 : m.index(x - m.worldX, z - m.worldZ);
+        if (i >= 0 && m.house[i] != null) { House h = m.house[i]; return new Standing("house", m.worldX + h.x, m.worldZ + h.z, m.worldX + h.x + h.wide - 1, m.worldZ + h.z + h.deep - 1); }
+        if (i >= 0 && m.pieces.get(i) != null) {
+            GameMap.Placed p = m.pieces.get(i).get(0);
+            int x1 = 0, z1 = 0;
+            for (Thing.Spot s : p.model().keySet()) { x1 = Math.max(x1, s.x()); z1 = Math.max(z1, s.z()); }
+            boolean rock = m.thing[i] != null && !m.inside() && m.text[i] == null && x1 < 3 && z1 < 3 && (m.thing[i].form == Thing.Form.STAND || m.thing[i].form == Thing.Form.ROUND);
+            return new Standing(rock ? "rock" : "thing", x - p.spot().x(), z - p.spot().z(), x - p.spot().x() + x1, z - p.spot().z() + z1);
+        }
+        Place here = place(x, z);
+        if (here.tree() && (m == null || !m.inside())) {
+            int umbrella = here.map().umbrella(here.id());
+            if (umbrella > 0) return new Standing("tree", umbrella == 2 ? x - 1 : x, z, umbrella == 1 ? x + 1 : x, z);
+            Tree t = treeAt(x, z);
+            return new Standing("tree", t.leftX, t.crown, t.rightX, t.trunk);
+        }
+        if (i < 0 || m.inside()) return null;
+        if (m.kind[i] == GameMap.Kind.GRASS || m.kind[i] == GameMap.Kind.LONG_GRASS) return new Standing("grass", x, z, x, z);
+        return m.isFlower(x - m.worldX, z - m.worldZ) ? new Standing("flower", x, z, x, z) : null;
+    }
     /** The four cells that one tree stands on, and which of them this is. */
     record Tree(boolean front, boolean right, int leftX, int rightX, int crown, int trunk) { }
     Tree treeAt(int x, int z) {

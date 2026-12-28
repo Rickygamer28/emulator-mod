@@ -57,6 +57,20 @@ public final class Art {
 
     String block(Family family, int[] argb) { return block(family, Skin.all(argb)); }
 
+    /** About how many surfaces a block has. */
+    int weight(String block) {
+        int open = block.indexOf('['), line = block.lastIndexOf('_', open);
+        if (open < 0 || line < 0 || !block.startsWith("hoenncraft:")) return 6;
+        try {
+            Family f = Family.valueOf(block.substring(11, line).toUpperCase(java.util.Locale.ROOT));
+            int n = Integer.parseInt(block.substring(line + 1, open)) * PER_BLOCK + Integer.parseInt(block.substring(block.indexOf('=') + 1, block.length() - 1));
+            List<Piece> known = pieces.get(f);
+            if (n >= known.size()) return 6;
+            return weights.computeIfAbsent(known.get(n), p -> { int c = 0; for (int at = p.elements().indexOf("\"from\""); at >= 0; at = p.elements().indexOf("\"from\"", at + 6)) c++; return c; });
+        } catch (IllegalArgumentException e) { return 6; }
+    }
+    private final Map<Piece, Integer> weights = new java.util.concurrent.ConcurrentHashMap<>();
+
     /** The block with this skin, or null once the stock has run out. */
     String block(Family family, Skin skin) { return block(family, skin.key(), skins.get(family), skin); }
     String block(Family family, Piece piece) { return block(family, piece.key(), pieces.get(family), piece); }

@@ -33,6 +33,11 @@ final class ActorRenderer extends EntityRenderer<Actor> {
 
     ActorRenderer(EntityRendererProvider.Context context) { super(context); shadowRadius = 0.5F; }
 
+    /** During a battle only those who fight are in the picture. */
+    @Override public boolean shouldRender(Actor actor, net.minecraft.client.renderer.culling.Frustum frustum, double x, double y, double z) {
+        return (Looks.HERE == null || !Looks.HERE.watching()) && super.shouldRender(actor, frustum, x, y, z);
+    }
+
     @Override public ResourceLocation getTextureLocation(Actor actor) { return WHITE; }
 
     private static Figure figure(int id) {
@@ -42,7 +47,7 @@ final class ActorRenderer extends EntityRenderer<Actor> {
     }
 
     @Override public void render(Actor actor, float yaw, float partial, PoseStack pose, MultiBufferSource buffers, int light) {
-        if (actor.hidden() || Looks.HERE != null && Looks.HERE.watching()) return;
+        if (actor.hidden()) return;
         int id = actor.figure();
         Integer pokemon = Looks.POKEMON.get(id);
         if (pokemon != null && Looks.HERE != null) {

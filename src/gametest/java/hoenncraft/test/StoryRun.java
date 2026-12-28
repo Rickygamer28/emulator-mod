@@ -76,6 +76,24 @@ final class StoryRun {
         } catch (ReflectiveOperationException e) { HoennCraft.LOG.error("STORY no starter screen", e); }
     }
 
+    /** The same battle in a cave, in a building and at the bottom of the sea. */
+    private static void elsewhere(Minecraft mc) {
+        if (!PARTS[part].name.equals("won") || ticks > 80 || ticks % 20 != 0) return;
+        int k = ticks / 20;
+        if (k > 1) Screenshot.grab(mc.gameDirectory, "story_arena_" + (k - 1) + ".png", mc.getMainRenderTarget(), message -> { });
+        if (k >= 1 && k <= 3) try {
+            var here = Class.forName("hoenncraft.client.Looks").getField("HERE");
+            here.setAccessible(true);
+            Object looks = here.get(null);
+            if (looks == null) return;
+            var arena = looks.getClass().getDeclaredField("arena");
+            arena.setAccessible(true);
+            var paint = arena.get(looks).getClass().getDeclaredMethod("paint", int.class);
+            paint.setAccessible(true);
+            paint.invoke(arena.get(looks), k);
+        } catch (ReflectiveOperationException e) { HoennCraft.LOG.error("STORY no arena", e); }
+    }
+
     /** @return false when it is over */
     static boolean play(Minecraft mc) {
         if (part >= PARTS.length) return false;
@@ -113,6 +131,7 @@ final class StoryRun {
             if (p.what != null) mc.getSingleplayerServer().execute(() -> p.what.accept(Adventure.of(player(mc))));
             return true;
         }
+        elsewhere(mc);
         // Walking at a ledge from both sides: only the way down may work.
         mc.options.keyUp.setDown((PARTS[part].name.equals("below") || PARTS[part].name.equals("above") || PARTS[part].name.equals("rim") || PARTS[part].name.equals("line")) && ticks > 8);
         if (PARTS[part].keys && ticks % 6 == 0 && mc.screen != null) {

@@ -60,12 +60,20 @@ final class Arena {
     private static boolean broken;
 
     boolean on() { return on; }
-    void off() { if (on) veil = 1; on = false; spots.clear(); }
+    void off() {
+        if (on) { veil = 1; Minecraft.getInstance().getEntityRenderDispatcher().setRenderShadow(true); }
+        on = false;
+        spots.clear();
+        seen = List.of();
+    }
+    /** Those who fight. Their shadows are drawn here, so that nobody else leaves one behind. */
+    private List<? extends Entity> seen = List.of();
 
     /** @param fighters everybody who takes part and can be seen */
     void tick(Level level, List<? extends Entity> fighters) {
         if (broken || shaders()) { off(); return; }
         if (!on && fighters.size() < 2) return;
+        seen = List.copyOf(fighters);
         for (Entity e : fighters) {
             Spot at = null;
             for (Spot s : spots) if (s.id == e.getId()) at = s;
@@ -127,6 +135,11 @@ final class Arena {
         water = most == null ? wet > 0 : wet > count.size() * 8;
         for (int k = 0; k < 4; k++) { ground[k] = water || most == null ? null : most.get(k); tops[k] = ground[k] == null ? null : top(ground[k]); }
         plain = water ? 0x4890D8 : average();
+        paint(kind);
+    }
+    /** Colours for the open air, a cave, a building or the bottom of the sea, all taken from the ground itself. */
+    void paint(int kind) {
+        this.kind = kind;
         light = mix(plain, 0xFFFFFF, 0.38F);
         dark = mix(plain, 0x202038, 0.38F);
         switch (kind) {
@@ -194,12 +207,18 @@ final class Arena {
             RenderSystem.disableCull();
             RenderSystem.setShaderColor(1, 1, 1, 1);
             RenderSystem.clear(256, Minecraft.ON_OSX);
+            Minecraft.getInstance().getEntityRenderDispatcher().setRenderShadow(false);
             RenderSystem.disableBlend();
             RenderSystem.setShader(GameRenderer::getPositionColorShader);
             out = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
             backdrop();
             if (tops[0] == null) lawn();
-            for (Spot s : spots) platform(s);
+            for (Spot s : spots) {
+                // Two that stand close together each have a smaller one.
+                float room = s.r;
+                for (Spot o : spots) if (o != s) room = Math.min(room, (float) Math.sqrt((o.x - s.x) * (o.x - s.x) + (o.z - s.z) * (o.z - s.z)) / 2 - 0.1F);
+                platform(s, Math.max(0.9F, room));
+            }
             send();
             if (tops[0] != null) {
                 RenderSystem.setShaderTexture(0, TextureAtlas.LOCATION_BLOCKS);
@@ -215,6 +234,7 @@ final class Arena {
             RenderSystem.setShader(GameRenderer::getPositionColorShader);
             out = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
             haze();
+            shadows(event.getPartialTick().getGameTimeDeltaPartialTick(false));
             send();
         } catch (RuntimeException | LinkageError e) {
             broken = true;
@@ -300,17 +320,33 @@ final class Arena {
         }
     }
 
+    private void shadows(float partial) {
+        for (Entity e : seen) {
+            Spot at = null;
+            for (Spot s : spots) if (s.id == e.getId()) at = s;
+            if (at == null || !e.isAlive()) continue;
+            double x = Mth.lerp(partial, e.xOld, e.getX()), z = Mth.lerp(partial, e.zOld, e.getZ()), r = Mth.clamp(e.getBbWidth() * 0.62, 0.3, 2.5), y = at.y + 0.004;
+            for (int k = 0; k < 16; k++) {
+                double a = Math.PI * k / 8, b = Math.PI * (k + 1) / 8;
+                put(x, y, z, 0x101020, 90);
+                put(x, y, z, 0x101020, 90);
+                put(x + Math.cos(a) * r, y, z + Math.sin(a) * r, 0x101020, 70);
+                put(x + Math.cos(b) * r, y, z + Math.sin(b) * r, 0x101020, 70);
+            }
+        }
+    }
+
     /** A round platform with rings, out of small squares like everything else here. */
-    private void platform(Spot s) {
+    private void platform(Spot s, float size) {
         double px = 0.125, top = s.y - 0.012;
-        int n = (int) Math.ceil(s.r / px);
+        int n = (int) Math.ceil(size / px);
         double x0 = Math.round(s.x / px) * px, z0 = Math.round(s.z / px) * px;
         int[] rings = {mix(plain, 0xFFFFFF, 0.55F), light, mix(light, dark, 0.35F), dark};
         float[] sizes = {0.5F, 0.8F, 0.92F, 1};
         for (int j = -n; j < n; j++) {
             double z = (j + 0.5) * px, before = 0;
             for (int q = 0; q < 4; q++) {
-                double r = s.r * sizes[q], half = r * r - z * z <= 0 ? 0 : Math.round(Math.sqrt(r * r - z * z) / px) * px;
+                double r = size * sizes[q], half = r * r - z * z <= 0 ? 0 : Math.round(Math.sqrt(r * r - z * z) / px) * px;
                 if (half > before) {
                     if (before == 0) flat(x0 - half, z0 + j * px, x0 + half, z0 + (j + 1) * px, top, rings[q]);
                     else { flat(x0 - half, z0 + j * px, x0 - before, z0 + (j + 1) * px, top, rings[q]); flat(x0 + before, z0 + j * px, x0 + half, z0 + (j + 1) * px, top, rings[q]); }
@@ -321,7 +357,7 @@ final class Arena {
             // Its rim, down to the ground.
             int side = mix(dark, 0x101020, 0.3F), end = mix(dark, 0x101020, 0.15F);
             for (int d = -1; d <= 1; d += 2) { double x = x0 + d * before; put(x, floor, z0 + j * px, side, 255); put(x, top, z0 + j * px, side, 255); put(x, top, z0 + (j + 1) * px, side, 255); put(x, floor, z0 + (j + 1) * px, side, 255); }
-            double next = half(s.r, (j + 1.5) * px, px), last = half(s.r, (j - 0.5) * px, px);
+            double next = half(size, (j + 1.5) * px, px), last = half(size, (j - 0.5) * px, px);
             if (next < before) for (int d = -1; d <= 1; d += 2) wall(x0 + d * next, x0 + d * before, z0 + (j + 1) * px, top, end);
             if (last < before) for (int d = -1; d <= 1; d += 2) wall(x0 + d * last, x0 + d * before, z0 + j * px, top, end);
         }

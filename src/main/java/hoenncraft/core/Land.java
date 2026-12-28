@@ -69,7 +69,7 @@ final class Land {
             float far = Math.min(1, Math.max(0, (map[i] - 5) / 42)), ridge = 1 - Math.abs(2 * noise(x + 900, z, 38) - 1);
             far = far * far * (3 - 2 * far) * ridge * (0.45F + 0.75F * noise(x, z + 700, 17)) * 42;
             float near = type[i] == ROCK
-                ? Math.min(20, (wild[i] - 1) * 1.8F * (0.45F + 1.0F * noise(x, z, 6)))
+                ? Math.min(20, (wild[i] - 1) * 1.8F * (0.45F + 1.0F * noise(x, z, 6))) * (map[i] == 0 ? 1 : Math.min(1, map[i] / 8))
                 : Math.min(10, (wild[i] - 2) * 0.6F * (0.25F + 1.2F * noise(x, z, 13)));
             lift[i] = near + far;
         }
@@ -78,7 +78,7 @@ final class Land {
         float[] soft = lift.clone();
         for (int z = 1; z < d - 1; z++) for (int x = 1; x < w - 1; x++) {
             int i = z * w + x;
-            if (type[i] == SEA || type[i] == KEPT) continue;
+            if (type[i] == SEA || type[i] == KEPT || looks[i] != null) continue;
             float sum = 0;
             for (int k = 0; k < 9; k++) sum += lift[i + (k / 3 - 1) * w + k % 3 - 1];
             soft[i] = lift[i] * 0.4F + sum / 9 * 0.6F;
@@ -139,7 +139,7 @@ final class Land {
             for (int k = 0; k < 2; k++) {
                 int j = m.index(mx + (k == 0 ? 1 : 0), mz + k), to = k == 0 ? at + 1 : at + w;
                 if (j < 0) continue;
-                if (m.thing[i] != null && m.thing[i] == m.thing[j] || m.house[i] != null && m.house[i] == m.house[j]) join(at, to);
+                if (m.thing[i] != null && m.thing[i] == m.thing[j] && !(m.kind[i] == GameMap.Kind.SOLID && Cliff.spans(m.thing[i]) && m.cliff().look(i) != null) || m.house[i] != null && m.house[i] == m.house[j]) join(at, to);
                 // What the game already drew higher keeps its own shape.
                 if (m.height[i] != m.height[j]) level[at] = level[to] = true;
             }
@@ -164,9 +164,58 @@ final class Land {
             edges++;
             if (terrace(all, h)) kept++;
         }
+        survey();
+        crags(h);
         settle(h);
+        paths = new boolean[n];
+        for (int i = 0; i < n; i++) paths[i] = ground[i] == OPEN || ground[i] == WET;
         parent = null; ground = ledge = dear = climbs = null; level = lip = null; flow = null;
         return h;
+    }
+    /** How many cliffs beside a path became real ones, and how many there are. */
+    int lifted, crags;
+    /** Where the game keeps the paths above and below a cliff on one level, the upper one rises here too, with a slope where the stairs are. */
+    private void crags(int[] h) {
+        int n = w * d;
+        for (int i = 0; i < n; i++) if (looks[i] != null && looks[i].steep() && ground[i] == 0) {
+            int x = looks[i].x(), z = looks[i].z();
+            ledge[i] = (byte) (x < 0 ? z > 0 ? 5 : z < 0 ? 7 : 1 : x > 0 ? z > 0 ? 6 : z < 0 ? 8 : 2 : z > 0 ? 3 : 4);
+        }
+        boolean[] seen = new boolean[n];
+        for (int s = 0; s < n; s++) {
+            if (seen[s] || looks[s] == null || !looks[s].steep() || ground[s] != 0) continue;
+            List<Integer> all = new java.util.ArrayList<>(List.of(s));
+            seen[s] = true;
+            for (int k = 0; k < all.size(); k++) for (int q = 0; q < 9; q++) {
+                int j = all.get(k) + (q / 3 - 1) * w + q % 3 - 1;
+                if (seen[j] || looks[j] == null || !looks[j].steep() || ground[j] != 0 || !fits(all.get(k), j)) continue;
+                seen[j] = true;
+                all.add(j);
+            }
+            for (int rise = 0; rise < TERRACE; rise++) {
+                java.util.Set<Integer> high = new java.util.LinkedHashSet<>(), low = new java.util.HashSet<>();
+                for (int i : all) for (int way = 0; way < 4; way++) {
+                    if (above(ledge[i], way) == 0 || above(ledge[i], way ^ 1) > 0) continue;
+                    int a = beyond(i, way), b = beyond(i, way ^ 1);
+                    if (a < 0 || b < 0 || own[a] + h[a] - own[b] - h[b] != rise) continue;
+                    high.add(a);
+                    low.add(b);
+                }
+                high.removeAll(low);
+                if (high.isEmpty() || low.isEmpty()) break;
+                crags++;
+                if (!raise(new java.util.HashSet<>(all), high, low, h)) break;
+                lifted++;
+            }
+        }
+    }
+    /** The first path on that side of a cliff, across the rest of the cliff; or -1. */
+    private int beyond(int i, int way) {
+        for (int k = 0, j = i + step(way); k < 4 && !edge(j); k++, j += step(way)) {
+            if (ground[j] == OPEN) return j;
+            if (looks[j] == null || !looks[j].steep()) return -1;
+        }
+        return -1;
     }
     private boolean edge(int i) { return i % w < 1 || i % w >= w - 1 || i < w || i >= w * d - w; }
     private int step(int way) { return way == 0 ? 1 : way == 1 ? -1 : way == 2 ? -w : w; }
@@ -204,7 +253,9 @@ final class Land {
         }
         high.removeAll(cells);
         for (int i : high) if (low.contains(i)) return false;
-        if (high.isEmpty()) return false;
+        return !high.isEmpty() && raise(own, high, low, h);
+    }
+    private boolean raise(java.util.Set<Integer> own, java.util.Set<Integer> high, java.util.Set<Integer> low, int[] h) {
         List<Integer> touched = new java.util.ArrayList<>();
         int n = w * d, total = 0;
         boolean fine = false;
@@ -258,24 +309,116 @@ final class Land {
         return own.contains(j) && above(ledge[j], way ^ 1) > 0 || own.contains(i) && above(ledge[i], way) > 0;
     }
 
+    // ---- mountains ----
+
+    /** What the pictures say about each cell of a mountain; null elsewhere. */
+    private Cliff.Look[] looks;
+    /** The height that the game itself gives a cell, before the land is raised. */
+    private int[] own;
+    private boolean[] gate;
+    private static final int TERRACE = 2;
+    private void survey() {
+        int n = w * d;
+        looks = new Cliff.Look[n];
+        own = new int[n];
+        gate = new boolean[n];
+        for (GameMap m : maps) {
+            Cliff cliff = m.cliff();
+            for (int i = 0; i < m.kind.length; i++) {
+                int x = m.worldX + i % m.width, z = m.worldZ + i / m.width;
+                if (!holds(x, z) || edge(at(x, z))) continue;
+                looks[at(x, z)] = cliff.look(i);
+                own[at(x, z)] = m.height[i];
+                gate[at(x, z)] = m.isWarpCell(i % m.width, i / m.width);
+            }
+        }
+        // A boulder or two are no mountain.
+        boolean[] seen = new boolean[n];
+        for (int s = 0; s < n; s++) {
+            if (looks[s] == null || seen[s]) continue;
+            List<Integer> all = new java.util.ArrayList<>(List.of(s));
+            seen[s] = true;
+            int steep = 0;
+            for (int k = 0; k < all.size(); k++) {
+                if (looks[all.get(k)].steep()) steep++;
+                for (int way = 0; way < 4; way++) { int j = all.get(k) + step(way); if (looks[j] != null && !seen[j]) { seen[j] = true; all.add(j); } }
+            }
+            if (all.size() < 8 || steep < 4) for (int i : all) looks[i] = null;
+        }
+    }
+    /** How much higher the top of cell j is than the top of its neighbour i, or NEVER when the pictures do not say. */
+    private int climb(int i, int j, int way) {
+        Cliff.Look a = looks[i], b = looks[j];
+        int dx = way == 0 ? 1 : way == 1 ? -1 : 0, dz = way == 2 ? -1 : way == 3 ? 1 : 0;
+        boolean from = a != null && a.steep(), to = b != null && b.steep();
+        int up = from ? a.x() * dx + a.z() * dz : 0, on = to ? b.x() * dx + b.z() * dz : 0;
+        if (!from && !to) return way == 2 && a != null && a.lip() ? -TERRACE : way == 3 && b != null && b.lip() ? TERRACE : 0;
+        if (from && !to) return up > 0 ? 0 : up < 0 ? -TERRACE : NEVER;
+        if (!from) return on > 0 ? TERRACE : on < 0 ? 0 : NEVER;
+        if (up > 0 && on > 0) return TERRACE;
+        if (up < 0 && on < 0) return -TERRACE;
+        return up < 0 && on >= 0 || up == 0 && on > 0 ? NEVER : 0;
+    }
+
+    /** Finds the heights that agree best with all the cliffs in the pictures, starting from the paths, whose heights are known. */
+    private void terraces(float[] g, boolean[] firm) {
+        int n = w * d, count = 0;
+        // The mountains themselves, and what stands on them or right beside them.
+        byte[] far = new byte[n];
+        int[] cells = new int[n];
+        for (int i = 0; i < n; i++) if (looks[i] != null) { far[i] = 1; cells[count++] = i; }
+        for (int k = 0; k < count; k++) if (far[cells[k]] < 12) for (int way = 0; way < 4; way++) { int j = cells[k] + step(way); if (!edge(j) && far[j] == 0 && !firm[j]) { far[j] = (byte) (far[cells[k]] + 1); cells[count++] = j; } }
+        java.util.Arrays.sort(cells, 0, count);
+        int[] to = new int[count * 4];
+        for (int k = 0; k < count; k++) for (int way = 0; way < 4; way++) {
+            int i = cells[k], j = i + step(way), up = looks[i] == null && looks[j] == null ? 0 : climb(j, i, way ^ 1);
+            to[k * 4 + way] = up == NEVER ? NEVER : looks[i] == null && looks[j] == null ? 0 : up + own[j] - own[i];
+        }
+        for (int round = 0; round < 700; round++) for (int q = 0; q < count; q++) {
+            int k = (round & 1) == 0 ? q : count - 1 - q, i = cells[k];
+            if (firm[i]) continue;
+            float sum = 0, links = 0;
+            for (int way = 0; way < 4; way++) if (to[k * 4 + way] != NEVER) {
+                int j = i + step(way);
+                // Forests beside a mountain follow it, not the other way round.
+                float much = looks[i] == null || looks[j] != null || firm[j] ? 1 : 0.02F;
+                sum += (g[j] + to[k * 4 + way]) * much;
+                links += much;
+            }
+            if (links == 0) continue;
+            float next = g[i] + 1.7F * (sum / links - g[i]);
+            g[i] = Math.max(-own[i], Math.min(TOP + 2, next));
+        }
+        for (int i = 0; i < n; i++) if (looks[i] != null) lift[i] = 0;
+    }
+
     /** Measures everything from the sea, and brings the scenery in line with the paths beside it. */
     private void settle(int[] h) {
         int n = w * d, tail = 0;
-        int[] part = new int[n], queue = new int[n], order = new int[n];
+        int[] part = new int[n], queue = new int[n];
+        boolean[] free = new boolean[n];
         // Pieces of land that hang together, over ledges as well.
         List<int[]> parts = new java.util.ArrayList<>();
         for (int i = 0; i < n; i++) if (ground[i] != 0 && part[i] == 0) {
             int head = 0, size = 0;
+            boolean door = false, stone = false;
             tail = 0;
             queue[tail++] = i;
             part[i] = parts.size() + 1;
             java.util.Map<Integer, Integer> waters = new java.util.HashMap<>();
             while (head < tail) {
                 int c = queue[head++];
+                door |= gate[c] || ground[c] == STEEP;
+                for (int way = 0; way < 4; way++) stone |= looks[c + step(way)] != null;
                 if (ground[c] == WET) waters.merge(h[c], 1, Integer::sum);
                 for (int way = 0; way < 4; way++) { int j = c + step(way); if (ground[j] != 0 && part[j] == 0) { part[j] = part[i]; queue[tail++] = j; } }
             }
             int most = waters.entrySet().stream().max(java.util.Map.Entry.<Integer, Integer>comparingByValue().thenComparing(java.util.Map.Entry.comparingByKey())).map(java.util.Map.Entry::getKey).orElse(0);
+            // A bit of ground up on a mountain that nobody can get to goes up with the mountain.
+            if (stone && !door && waters.isEmpty() && tail <= 300) {
+                for (int k = 0; k < tail; k++) { part[queue[k]] = 0; ground[queue[k]] = 0; free[queue[k]] = true; join(queue[k], i); }
+                continue;
+            }
             parts.add(new int[] {tail, waters.isEmpty() ? 0 : 1, most});
         }
         // The biggest piece with water sets the level of the sea; the others follow what is next to them.
@@ -305,10 +448,14 @@ final class Land {
         // Houses, things and trees stand on one height each.
         java.util.Map<Integer, java.util.Map<Integer, Integer>> votes = new java.util.HashMap<>();
         for (int i = 0; i < n; i++) if (ground[i] == 0 && (find(i) != i || type[i] == KEPT)) votes.computeIfAbsent(find(i), k -> new java.util.HashMap<>()).merge(near[i], 1, Integer::sum);
+        // So do things on a mountain, as long as no path runs beside them.
+        java.util.Set<Integer> high = new java.util.HashSet<>(), beside = new java.util.HashSet<>();
+        for (int i = 0; i < n; i++) if (ground[i] == 0 && type[i] == KEPT && !edge(i)) for (int way = 0; way < 4; way++) { if (looks[i + step(way)] != null) high.add(find(i)); if (ground[i + step(way)] != 0) beside.add(find(i)); }
+        for (int i = 0; i < n; i++) if (ground[i] == 0 && type[i] == KEPT && high.contains(find(i)) && !beside.contains(find(i))) free[i] = true;
         float[] g = new float[n];
         for (int i = 0; i < n; i++) {
             g[i] = near[i];
-            firm[i] = ground[i] != 0 || type[i] == KEPT;
+            firm[i] = ground[i] != 0 || type[i] == KEPT && !free[i];
             if (ground[i] == 0 && type[i] == SEA) { firm[i] = true; boolean lake = false; for (int k = 0; k < 4 && !edge(i); k++) lake |= ground[i + step(k)] == WET; if (!lake) g[i] = 0; }
             if (edge(i)) { firm[i] = true; g[i] = 0; }
         }
@@ -318,6 +465,7 @@ final class Land {
             int i = (round & 1) == 0 ? k : n - 1 - k;
             if (!firm[i]) g[i] = (g[i - 1] + g[i + 1] + g[i - w] + g[i + w]) / 4;
         }
+        terraces(g, firm);
         float[] sum = new float[n];
         int[] count = new int[n];
         for (int i = 0; i < n; i++) { sum[find(i)] += g[i]; count[find(i)]++; }
@@ -335,6 +483,19 @@ final class Land {
             default -> false;
         } ? 1 : 0;
     }
+    /** Is this cell part of a mountain whose shape is known? */
+    boolean mountain(int x, int z) { return holds(x, z) && looks[at(x, z)] != null; }
+    /** Is this a piece of cliff that is no higher than the path in front of it? */
+    boolean ridge(int x, int z) {
+        if (!mountain(x, z)) return false;
+        Cliff.Look l = looks[at(x, z)];
+        for (int k = 1; k <= 2; k++) {
+            int j = at(x - l.x() * k, z - l.z() * k), i = at(x, z);
+            if (paths[j]) return own[j] + relief[j] >= own[i] + relief[i];
+        }
+        return false;
+    }
+    private boolean[] paths;
     int relief(int x, int z) { return holds(x, z) ? relief[at(x, z)] : sea; }
     /** Passes the new heights on to the maps, once. */
     void raise() {

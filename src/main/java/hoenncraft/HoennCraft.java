@@ -63,7 +63,7 @@ public final class HoennCraft {
 
     private static final ResourceLocation PACE = ResourceLocation.fromNamespaceAndPath(ID, "hoenn_pace");
     /** Goes up whenever Hoenn is laid out differently, so that worlds made by older versions get rebuilt. */
-    private static final int LAYOUT = 22;
+    private static final int LAYOUT = 23;
     /** The first layout in which every map already lay where it lies now; from there on nobody has to be moved. */
     private static final int SAME_PLACES = 12;
 

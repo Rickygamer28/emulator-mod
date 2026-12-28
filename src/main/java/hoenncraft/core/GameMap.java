@@ -1403,10 +1403,21 @@ public final class GameMap {
             }
             stack(finder, cells);
             dropEdges(cells, start);
+            dropPosts(cells);
             if (cells.size() < 3) continue; // a door in bare rock is a cave, not a house
             build(finder, cells, w.x, w.z, height[start]);
         }
         if (underground()) return;
+        for (int s = 0; s < kind.length; s++) {
+            int[] hall = blocked[s] && house[s] == null ? rules.hall(tileName(id[s])) : null;
+            if (hall == null) continue;
+            List<Integer> cells = new ArrayList<>();
+            for (int z = 0; z < hall[3]; z++) for (int x = 0; x < hall[2]; x++) {
+                int j = index(s % width + hall[0] + x, s / width + hall[1] + z);
+                if (j >= 0 && house[j] == null && kind[j] != Kind.TREE && (blocked[j] || Pixels.ink(picture(id[j])) >= 16)) cells.add(j);
+            }
+            if (cells.size() >= 6) build(finder, cells, s % width, maxZ(cells), height[s]);
+        }
         for (int s = kind.length - 1; s >= 0; s--) {
             if (kind[s] != Kind.SOLID || house[s] != null || text[s] != null || isWetCell(s % width, s / width)) continue;
             List<Integer> cells = flood(finder, s % width, s / width);
@@ -1420,6 +1431,28 @@ public final class GameMap {
             if (solid < area * 256L * 0.8 || rules.isLow(this, cells)) continue; // boats, fountains and flower beds are objects
             if (x1 - x0 >= 2 && z1 - z0 >= 2 && cells.size() * 10 >= area * 7) build(finder, cells, s % width, z1, height[s]);
         }
+    }
+
+    /** A fence that ends at the back of a building is no part of it: a single row of tiles that sticks out far to the north. */
+    private void dropPosts(List<Integer> cells) {
+        for (int i : cells) if (rules.isKnown(tileName(id[i])) || rules.isKnown(Thing.name(cutout(id[i]), 16))) return;
+        int top = Integer.MAX_VALUE;
+        for (int i : cells) top = Math.min(top, i / width);
+        int rows = 0;
+        for (int z = top; ; z++) {
+            int n = 0;
+            for (int i : cells) if (i / width == z) n++;
+            if (n != 1) break;
+            rows++;
+        }
+        if (rows < 3) return;
+        // The rest of the fence runs along the back of the roof, in colours of its own.
+        Set<Integer> fence = new HashSet<>(), roof = new HashSet<>();
+        for (int i : cells) if (i / width == top + rows || i / width == top + rows + 1) for (int c : cutout(id[i])) if (c != 0 && !Pixels.isInk(c)) (i / width == top + rows ? fence : roof).add(c);
+        int all = fence.size();
+        fence.retainAll(roof);
+        int cut = top + rows + (fence.size() * 3 < all ? 1 : 0);
+        if (rows >= 3) cells.removeIf(i -> i / width < cut);
     }
 
     private record Door(int x, int z) { }
@@ -1491,6 +1524,8 @@ public final class GameMap {
             rules.correct(model);
             House built = new House(floor, minX, top, over, model, finder.raise(model, over));
             for (int i : cells) {
+                // Under the edge of a roof you can still walk.
+                if (!blocked[i] && !Behaviour.isWarp(behaviour[i]) && !isWarpCell(i % width, i / width) && rules.hall(tileName(id[i])) == null && Pixels.solid(overhead(id[i])) > 0 && !Behaviour.isBuildingDoor(behaviour[i])) { canopy[i] = built; bare[i] = true; continue; }
                 house[i] = built;
                 height[i] = floor;
                 kind[i] = Kind.HOUSE;
@@ -1798,6 +1833,32 @@ public final class GameMap {
     }
     private final Map<Integer, int[]> stones = new ConcurrentHashMap<>();
     /** A piece of rock, with the stone carried on where the picture shows water beside it. */
+    private Set<Integer> stoneTiles;
+    /** Is this tile used for rock on this map, rather than for ground to walk on? */
+    synchronized boolean isStone(int metatile) {
+        if (stoneTiles == null) { Set<Integer> all = new HashSet<>(); for (int i = 0; i < kind.length; i++) if (kind[i] == Kind.ROCK) all.add(id[i]); stoneTiles = all; }
+        return stoneTiles.contains(metatile);
+    }
+    private final Map<Integer, Integer> soils = new ConcurrentHashMap<>();
+    /** What lies under a tree or a thing: up on a mountain that is rock, and everywhere else the plainest ground. */
+    int soil(int x, int z) {
+        int i = index(x, z);
+        if (i < 0 || inside() || underground()) return plain();
+        return soils.computeIfAbsent(i, q -> {
+            Map<Integer, Integer> stone = new java.util.TreeMap<>();
+            int rock = 0, other = 0;
+            for (int dz = -2; dz <= 2; dz++) for (int dx = -2; dx <= 2; dx++) {
+                int j = index(x + dx, z + dz);
+                if (j < 0 || thing[j] != null) continue;
+                Cliff.Look l = cliff().look(j);
+                if (l != null) { rock++; if (!l.steep()) stone.merge(id[j], l.lip() ? 1 : 4, Integer::sum); }
+                else if (walkable(x + dx, z + dz)) { if (Pixels.meadow(picture(id[j])) < 60) { rock++; stone.merge(id[j], 3, Integer::sum); } else other++; }
+            }
+            return rock < 4 || rock <= other * 2 || stone.isEmpty() ? plain() : stone.entrySet().stream().max(Map.Entry.comparingByValue()).get().getKey();
+        });
+    }
+    private Cliff cliff;
+    synchronized Cliff cliff() { return cliff == null ? cliff = new Cliff(this) : cliff; }
     int[] stone(int metatile) {
         if (inside() || underground()) return picture(metatile);
         return stones.computeIfAbsent(metatile, t -> {

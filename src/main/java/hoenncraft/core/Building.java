@@ -271,6 +271,7 @@ final class Building extends Thing {
 
     Map<Spot, Piece> raise() {
         begin();
+        mend();
         measureColumns();
         materials();
         cover = new int[w * h];
@@ -321,6 +322,7 @@ final class Building extends Thing {
                 }
             }
         }
+        if (!rounded) even();
         clear();
         windows();
         gates();
@@ -328,6 +330,54 @@ final class Building extends Thing {
         fronts(rises);
         sides();
         return finish();
+    }
+
+    private boolean mended;
+    /** A tree in front of a corner of the roof leaves a hole in the picture. The other end of the same roof fills it. */
+    private void mend() {
+        if (mended || marked != null) return;
+        mended = true;
+        int roofRows = Math.max(0, eave) / 16;
+        for (int ty = 0; ty < roofRows; ty++) for (int tx = 0; tx < wide; tx++) {
+            int i = ty * wide + tx, o = ty * wide + wide - 1 - tx, below = i + wide, other = o + wide;
+            if (tiles[i] != null && Pixels.solid(tiles[i]) > 0 || o == i || tiles[o] == null || Pixels.solid(tiles[o]) < 60 || tiles[below] == null || tiles[other] == null) continue;
+            int same = 0;
+            for (int p = 0; p < 256; p++) if (Math.abs(light(tiles[below][p]) - light(tiles[other][p / 16 * 16 + 15 - p % 16])) < 30) same++;
+            // The roof has to carry on up there: its first row is no edge.
+            int inked = 0;
+            for (int p = 0; p < 16; p++) if (tiles[below][p] == 0 || Pixels.isInk(tiles[below][p])) inked++;
+            if (same < 150 || inked > 10) continue;
+            int[] made = new int[256];
+            for (int p = 0; p < 256; p++) made[p] = tiles[o][p / 16 * 16 + 15 - p % 16];
+            put(i, made);
+        }
+        // And where the roof just goes on below, so does it above.
+        for (int d = -1; d <= 1; d += 2) for (int ty = 0; ty < roofRows; ty++) for (int k = 1; k < wide; k++) {
+            int tx = d > 0 ? k : wide - 1 - k, i = ty * wide + tx, o = i - d;
+            if (tiles[i] != null && Pixels.solid(tiles[i]) > 0 || tiles[o] == null || Pixels.solid(tiles[o]) < 200 || tiles[i + wide] == null || !Arrays.equals(tiles[i + wide], tiles[o + wide])) continue;
+            put(i, tiles[o].clone());
+        }
+    }
+    private void put(int i, int[] made) {
+            int tx = i % wide, ty = i / wide;
+            tiles[i] = made;
+            for (int p = 0; p < 256; p++) px[(ty * 16 + p / 16) * w + tx * 16 + p % 16] = made[p];
+    }
+    /** The back of a roof is made up, column by column. Here a column that came out higher or lower than those beside it falls in line. */
+    private void even() {
+        for (int z = 0; z < h; z++) {
+            int[] was = Arrays.copyOfRange(height, z * w, z * w + w);
+            for (int x = 0; x < w; x++) {
+                if (was[x] == 0 || cover[z * w + x] >= 0) continue;
+                int r = 0;
+                while (r < 6 && x - r - 1 >= 0 && x + r + 1 < w && was[x - r - 1] > 0 && was[x + r + 1] > 0 && cover[z * w + x - r - 1] < 0 && cover[z * w + x + r + 1] < 0) r++;
+                if (r < 2) continue;
+                int[] near = Arrays.copyOfRange(was, x - r, x + r + 1);
+                int n = near.length;
+                Arrays.sort(near);
+                if (Math.abs(near[n / 2] - was[x]) <= 8) height[z * w + x] = near[n / 2];
+            }
+        }
     }
 
     /** Left edge of the building in a row of the picture, going by its dark outline, or -1. Cliffs behind it have none. */
@@ -469,6 +519,11 @@ final class Building extends Thing {
         int best = 0;
         double usual = 0;
         for (int y = top; y < base; y++) for (int x = 0; x < w; x++) usual += light(px[y * w + x]) / (double) (w * Math.max(1, rows));
+        // Nor is it what the shadow in a doorway is made of, however much of the front that takes.
+        int[] lights = new int[w * Math.max(0, rows)];
+        for (int i = 0; i < lights.length; i++) lights[i] = light(px[top * w + i]);
+        Arrays.sort(lights);
+        if (lights.length > 0) usual = Math.max(usual, lights[lights.length * 4 / 5] * 0.72);
         for (int s = 0; s < score.length; s++) {
             double bright = 0;
             for (int y = top; y < base; y++) for (int x = s * 8; x < s * 8 + 8; x++) {
@@ -726,7 +781,7 @@ final class Building extends Thing {
                 if (z % 16 != 0 && height[(z - 1) * w + x] == t && (x + d < 0 || x + d >= w ? 0 : height[(z - 1) * w + x + d]) == beside) continue;
                 int z1 = z + 1;
                 while (z1 < h && z1 % 16 != 0 && height[z1 * w + x] == t && (x + d < 0 || x + d >= w ? 0 : height[z1 * w + x + d]) == beside) z1++;
-                stack(d < 0 ? "west" : "east", d < 0 ? x : x + 1, d < 0 ? x : x + 1, beside, t, z, z1, beside > 0 && t - beside < 4 ? roof : null);
+                stack(d < 0 ? "west" : "east", d < 0 ? x : x + 1, d < 0 ? x : x + 1, beside, t, z, z1, beside > 0 && (t - beside < 4 || beside >= wallHeight() && marked == null && floors.isEmpty()) ? roof : null);
             }
             int behind = z == 0 ? 0 : height[(z - 1) * w + x];
             if (behind < t) run("north", x, z, t, behind, z);

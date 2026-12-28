@@ -488,7 +488,7 @@ public final class SelfTest {
         Set<Object> tried = new HashSet<>();
         GameMap m = d.map;
         enter(p, d);
-        for (int again = 0; again < 12; again++) {
+        for (int again = 0; again < 40; again++) {
             if (!scenes(p, out)) {
                 // Sent away. Whatever else is here may still be reached by coming back.
                 if (hurry(d, out) || again >= 8 || out.size() > 200) return;
@@ -550,7 +550,7 @@ public final class SelfTest {
                             p.where = at(m) + " p" + who.id();
                             if (who.script() > 0 && who.figure() != 60) run(p, who.script(), who.id(), answer);
                             if (p.gone != null) { left(p, out); if (hurry(d, out)) return; enter(p, d); back = true; break walk; }
-                            if (!p.essence().equals(before)) { tried.removeIf(o -> o instanceof String); tried.add(key); back = true; break walk; }
+                            if (!p.essence().equals(before)) { if (again < 3) tried.removeIf(o -> o instanceof String); tried.add(key); back = true; break walk; }
                             if (!p.asked) break;
                         }
                         p.x = x;
@@ -564,7 +564,7 @@ public final class SelfTest {
                         p.where = at(m, nx, nz) + " sign";
                         run(p, s.script(), 0, answer);
                         if (p.gone != null) { left(p, out); if (hurry(d, out)) return; enter(p, d); back = true; break walk; }
-                        if (!p.essence().equals(before)) { tried.removeIf(o -> o instanceof String); tried.add(key); back = true; break walk; }
+                        if (!p.essence().equals(before)) { if (again < 3) tried.removeIf(o -> o instanceof String); tried.add(key); back = true; break walk; }
                         if (!p.asked) break;
                     }
                     if (seen.get(j)) continue;
@@ -588,7 +588,8 @@ public final class SelfTest {
                         else if (p.story.var(t.var()) == t.value()) { set = t; break; }
                     }
                     if (set != null) {
-                        Object key = List.of(land, set.var(), set.value());
+                        // A floor switch does something else every time the room has changed.
+                        Object key = again > 30 ? List.of(land, set.var(), set.value()) : List.of(land, set.var(), set.value(), p.laid.hashCode());
                         if (!tried.add(key)) { if (round > 0) blocked.put(at(m, set.x(), set.z()), "trigger " + Integer.toHexString(set.var()) + "=" + set.value()); continue; }
                         p.x = set.x();
                         p.z = set.z();

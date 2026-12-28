@@ -516,7 +516,7 @@ public final class World {
 
     /** The floor under an object, with the shadows and patterns that the game shows around it. */
     private String cleared(GameMap m, int x, int z, int sx, int sz) {
-        if (!m.inside()) return ground(m, m.floorUnder(x, z), sx, sz);
+        if (!m.inside()) return ground(m, m.soil(x, z) == m.plain() ? m.floorUnder(x, z) : m.soil(x, z), sx, sz);
         return remember(m, 8, m.index(x, z), sx, sz, () -> {
             String b = art.block(Art.Family.GROUND, Pixels.quarter(m.floorPicture(x, z), sx, sz));
             return b == null ? "smooth_stone" : b;
@@ -575,7 +575,8 @@ public final class World {
                 tree(c, m, x, z, sx, sz, top);
             }
             case ROCK, SOLID, SIGN -> {
-                if (rise == 0) cliffEdge(c, m, lx, lz, sx, sz, top, id);
+                if (m.index(lx, lz) >= 0 && m.thing[m.index(lx, lz)] == null && land(x, z) instanceof Land l && l.mountain(x, z)) terrace(c, m, l, lx, lz, sx, sz, top);
+                else if (rise == 0) cliffEdge(c, m, lx, lz, sx, sz, top, id);
                 else if (m.isWall(lx, lz) && m.niche[m.index(lx, lz)]) {
                     c[top] = ground(m, m.plain(), sx, sz);
                     pieces(c, m, m.index(lx, lz), sx, sz, top, Art.Family.OBJECT, false);
@@ -602,7 +603,7 @@ public final class World {
                 int here = m.index(lx, lz);
                 if (here >= 0 && m.under[here] >= 0) { bridge(c, m, here, sx, sz, top); return; }
                 if (m.index(lx, lz) >= 0 && m.raised[m.index(lx, lz)]) c[top] = cleared(m, lx, lz, sx, sz);
-                else c[top] = ground(m, m.index(lx, lz) >= 0 && m.bare[m.index(lx, lz)] ? m.plain() : id, sx, sz);
+                else c[top] = ground(m, m.index(lx, lz) >= 0 && (m.bare[m.index(lx, lz)] || !m.inside() && Pixels.solid(m.overhead(id)) > 60 && m.soil(lx, lz) != m.plain()) ? m.soil(lx, lz) : id, sx, sz);
                 if (m.index(lx, lz) < 0) return;
                 int climb = m.stairs(lx, lz);
                 if (climb != 0) {
@@ -621,11 +622,12 @@ public final class World {
                 pieces(c, m, m.index(lx, lz), sx, sz, top, Art.Family.OVER, false);
                 if (corner && c[top + 1] == null && m.isFlower(lx, lz)) c[top + 1] = art.block(Art.Family.OVER, m.flower(id));
                 House above = m.canopy[m.index(lx, lz)];
-                if (corner && above != null) for (int level = 0; level < 24 && top + 1 + level * 2 < HEIGHT; level++) {
+                if (corner && above != null) for (int level = 0; level < 24 && GROUND + above.floor + 1 + level * 2 < HEIGHT; level++) {
+                    int at = GROUND + above.floor + 1 + level * 2;
                     Piece piece = above.pieces.get(new Thing.Spot(lx - above.x, lz - above.z, level));
-                    if (piece != null) {
-                        c[top + 1 + level * 2] = art.block(Art.Family.OVER, piece);
-                        note(top + 1 + level * 2, above.model.title, new Thing.Spot(lx - above.x, lz - above.z, level), above.pieces, 0, 0, 0);
+                    if (piece != null && at > top) {
+                        c[at] = art.block(Art.Family.OVER, piece);
+                        note(at, above.model.title, new Thing.Spot(lx - above.x, lz - above.z, level), above.pieces, 0, 0, 0);
                     }
                 }
             }
@@ -782,6 +784,24 @@ public final class World {
         barrier(c, top + 1, top + 2);
     }
 
+    /** A piece of a mountain: the land on top of it, and bare rock down to whatever is lower beside it. */
+    private void terrace(String[] c, GameMap m, Land land, int x, int z, int sx, int sz, int top) {
+        int i = m.index(x, z), low = top;
+        Cliff.Look look = m.cliff().look(i);
+        for (int k = 0; k < 9; k++) {
+            GameMap n = at(m.worldX + x + k % 3 - 1, m.worldZ + z + k / 3 - 1);
+            int j = n == null ? -1 : n.index(m.worldX + x + k % 3 - 1 - n.worldX, m.worldZ + z + k / 3 - 1 - n.worldZ);
+            low = Math.min(low, j < 0 ? top - 4 : GROUND + n.height[j]);
+        }
+        boolean front = look != null && look.steep() && look.x() == 0 && look.z() < 0;
+        int id = front ? m.id[i] : m.cliff().face(i), cover = m.cliff().cover(i);
+        int[] rock = m.stone(id);
+        c[top] = remember(m, 6 + cover * 16, id, sx, sz, () -> upright(rock, sx, sz, 0, Pixels.quarter(m.isStone(cover) ? m.stone(cover) : m.floor(cover), sx, sz)));
+        for (int y = top - 1; y >= Math.max(FLOOR + 1, low - 1); y--) c[y] = rock(m, id, rock, top - y, sx, sz);
+        // With a path on the same level on both sides, a low ridge shows where the cliff is.
+        if (look != null && look.steep() && land.ridge(m.worldX + x, m.worldZ + z)) for (int y = 0; y < 2; y++) c[top + y] = rock(m, m.id[i], m.stone(m.id[i]), y, sx, sz);
+    }
+
     /** The back wall of a room: its two rows of tiles stand on top of each other. */
     private void wall(String[] c, GameMap m, int x, int z, int sx, int sz, int top) {
         int first = z - m.wallRow(x, z), climb = m.stairs(x, first + 1);
@@ -845,15 +865,15 @@ public final class World {
     boolean isTree(int x, int z) { return place(x, z).tree(); }
 
     private void tree(String[] c, GameMap m, int bx, int bz, int sx, int sz, int top) {
-        int x = bx, z = bz;
+        int x = bx, z = bz, soil = m.soil(bx - m.worldX, bz - m.worldZ);
         Place self = place(x, z);
         int umbrella = self.map().umbrella(self.id());
         if (umbrella > 0) {
             Land hill = land(x, z);
             int partner = umbrella == 1 ? x + 1 : umbrella == 2 ? x - 1 : x, up = hill == null ? 0 : Math.min(hill.lift(x, z), hill.lift(partner, z)), high = Math.max(self.height(), place(partner, z).tree() ? place(partner, z).height() : 0);
             if (high - self.height() <= 4) up += high - self.height();
-            for (int y = top; y < top + up; y++) c[y] = ground(m, m.plain(), sx, sz);
-            c[top + up] = ground(m, m.plain(), sx, sz);
+            for (int y = top; y < top + up; y++) c[y] = ground(m, soil, sx, sz);
+            c[top + up] = ground(m, soil, sx, sz);
             // Both halves take their colours from the one that shows more leaves.
             int[] look = self.map().picture(self.id()), other = place(partner, z).map().picture(place(partner, z).id());
             if (Pixels.green(other) > Pixels.green(look)) look = other;
@@ -876,7 +896,7 @@ public final class World {
             whole = high - low <= 4;
             if (whole && high > here.height()) {
                 int up = top + high - here.height();
-                for (int y = top; y < up; y++) c[y] = ground(m, m.plain(), sx, sz);
+                for (int y = top; y < up; y++) c[y] = ground(m, soil, sx, sz);
                 top = up;
             }
         }
@@ -898,7 +918,7 @@ public final class World {
             return;
         }
         for (int y = top; y < top + rise; y++) if (c[y] == null) c[y] = "dirt";
-        c[top + rise] = ground(m, m.plain(), sx, sz);
+        c[top + rise] = ground(m, soil, sx, sz);
         if (sx == 0 && sz == 0 && !art.closed()) for (int k = 0; k < 3; k++) treePart(k, whole, rightSide, front, place(leftX, trunk), place(rightX, trunk), place(leftX, crown), place(rightX, crown));
         if (sx == 0 && sz == 0) for (int k = 0; k < 2 + extra; k++)
             c[top + rise + 1 + k * 2] = treePart(k == 0 ? 0 : k == 1 + extra ? 1 : 2, whole, rightSide, front, place(leftX, trunk), place(rightX, trunk), place(leftX, crown), place(rightX, crown));

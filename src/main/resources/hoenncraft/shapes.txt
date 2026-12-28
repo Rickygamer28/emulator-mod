@@ -97,6 +97,7 @@ SBYC1 box 14
 RNRBV box 11
 RNTFH box 10
 # Buildings, by one of their tiles
+@NFGBK hall 0 -1 6 5     # cable car station
 @W2BVT flat           # stone houses with a vent
 @0GV7W flat           # houses with battlements
 @XORMN flat           # long low halls

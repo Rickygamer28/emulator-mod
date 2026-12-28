@@ -15,6 +15,7 @@ import java.util.Map;
  * For buildings: house 24 flat|sloping (front wall 24 pixels high; up to 6 it counts tiles), front (no roof to be
  * seen), flat, round, dome, steps 10 6 24 104 (a pyramid: depth and height
  * of a step, middle, half its width), low (not a building),
+ * hall 0 -1 6 5 (all of it is one building: where it begins from this tile, width and depth),
  * floor left top right bottom (an upper floor), mark front|top|slope left top right bottom (part of the picture).
  */
 public final class Rules {
@@ -117,6 +118,16 @@ public final class Rules {
             default -> { }
         }
     }
+    /** A building that is hard to find by itself: where its top left corner lies from this tile, and how wide and deep it is. */
+    int[] hall(String tile) {
+        List<String[]> r = buildings.get("@" + tile);
+        if (r != null) for (String[] rule : r) if (rule[1].equals("hall") && rule.length >= 6) try {
+            return new int[] {Integer.parseInt(rule[2]), Integer.parseInt(rule[3]), Integer.parseInt(rule[4]), Integer.parseInt(rule[5])};
+        } catch (NumberFormatException wrong) { return null; }
+        return null;
+    }
+    /** Is there a rule for a building with this tile? */
+    boolean isKnown(String tile) { return buildings.containsKey("@" + tile); }
     /** Flower beds and fountains are big enough to be taken for buildings. */
     boolean isLow(GameMap m, List<Integer> cells) {
         for (int i : cells) {

@@ -43,6 +43,39 @@ final class Carver {
         return outline ? half : ROUND;
     }
 
+    /** Below the first bit of trunk the picture shows the shade around it on the grass, which is no part of the tree: all of that is trunk. */
+    static void bark(int[] left, int[] right) {
+        int first = 16;
+        for (int y = 15; y >= 6; y--) {
+            int n = 0;
+            for (int x = 0; x < 5; x++) { if (isBark(left[y * 16 + 15 - x])) n++; if (isBark(right[y * 16 + x])) n++; }
+            if (n >= 3) first = y;
+        }
+        if (first == 16) return;
+        // The colours of the trunk from left to right, taken from its best row.
+        int best = first, most = 0;
+        for (int y = first; y < 16; y++) {
+            int n = 0;
+            for (int x = 0; x < 6; x++) { if (isBark(left[y * 16 + 15 - x])) n++; if (isBark(right[y * 16 + x])) n++; }
+            if (n > most) { most = n; best = y; }
+        }
+        for (int side = 0; side < 2; side++) {
+            int[] px = side == 0 ? left : right;
+            int last = 0, dark = 0;
+            for (int x = 0; x < 16; x++) {
+                int c = px[best * 16 + (side == 0 ? 15 - x : x)];
+                if (isBark(c)) { if (last == 0 || sum(c) < sum(dark == 0 ? 0xFFFFFFFF : dark)) dark = c; last = c; }
+                if (last == 0) continue;
+                for (int y = first; y < 16; y++) {
+                    int at = y * 16 + (side == 0 ? 15 - x : x);
+                    if (!isBark(px[at])) px[at] = isBark(c) && (x + y) % 3 != 0 ? c : dark;
+                }
+            }
+        }
+    }
+    private static boolean isBark(int c) { int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255; return c != 0 && r > g + 8 && r - b < 90; }
+    private static int sum(int c) { return (c >> 16 & 255) + (c >> 8 & 255) + (c & 255); }
+
     /**
      * One corner of a tree, turned around its trunk like on a potter's wheel so that it is round from every side.
      * @param from the first step of the outline that is shown: 0 for the lower half, 8 for the upper, 4 for more of the middle
@@ -77,5 +110,57 @@ final class Carver {
         int[] uv = {x0 / 2, z0 / 2, x1 / 2, z1 / 2};
         if (top) quad("up", new int[] {x0, y1, z0}, new int[] {x1, y1, z1}, uv, plan);
         if (bottom) quad("down", new int[] {x0, y0, z0}, new int[] {x1, y0, z1}, uv, plan);
+    }
+
+    // ---- flowers ----
+
+    static boolean isPetal(int c) {
+        int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+        return c != 0 && Math.max(r, b) >= 130 && (r > g + 12 || b > g + 12 || r > 205 && g > 190 && r + 12 > g);
+    }
+    static boolean isLeaf(int c) {
+        int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+        return c != 0 && !isPetal(c) && g >= r - 4 && b <= Math.max(r, 80);
+    }
+    /** Leaves close to the ground, with the petals a little above them. Everything as thick as its picture is wide. */
+    static Piece flower(int[] px) {
+        Carver c = new Carver();
+        int[] high = new int[256];
+        for (int k = 0; k < 256; k++) high[k] = isPetal(px[k]) ? 6 : isLeaf(px[k]) ? 3 : 0;
+        boolean[] done = new boolean[256];
+        for (int k = 0; k < 256; k++) {
+            int x = k & 15, z = k >> 4, h = high[k];
+            if (h == 0) continue;
+            if (done[k]) continue;
+            int x1 = x + 1, z1 = z + 1;
+            while (x1 < 16 && high[z * 16 + x1] == h && !done[z * 16 + x1]) x1++;
+            grow:
+            for (; z1 < 16; z1++) for (int i = x; i < x1; i++) if (high[z1 * 16 + i] != h || done[z1 * 16 + i]) break grow;
+            for (int b = z; b < z1; b++) Arrays.fill(done, b * 16 + x, b * 16 + x1, true);
+            c.quad("up", new int[] {x * 2, h, z * 2}, new int[] {x1 * 2, h, z1 * 2}, new int[] {x, z, x1, z1}, px);
+        }
+        // The sides, in strips as long as they stay the same.
+        for (int s = 0; s < 4; s++) for (int line = 0; line < 16; line++) for (int k = 0; k < 16; ) {
+            int h = side(high, s, line, k, 0), other = side(high, s, line, k, 1), end = k + 1;
+            while (end < 16 && side(high, s, line, end, 0) == h && side(high, s, line, end, 1) == other) end++;
+            if (other < h) {
+                boolean along = s < 2;
+                int x0 = along ? k : line + (s == 3 ? 1 : 0), x1 = along ? end : x0, z0 = along ? line + (s == 0 ? 1 : 0) : k, z1 = along ? z0 : end;
+                c.quad(new String[] {"south", "north", "west", "east"}[s], new int[] {x0 * 2, other, z0 * 2}, new int[] {x1 * 2, h, z1 * 2},
+                    s == 0 ? new int[] {k, line, end, line + 1} : s == 1 ? new int[] {end, line, k, line + 1} : s == 2 ? new int[] {k, line, end, line + 1} : new int[] {end, line, k, line + 1},
+                    along ? px : turned(px));
+            }
+            k = end;
+        }
+        return c.piece();
+    }
+    /** How high the leaves are at one place along a line of the picture, or right beside it. */
+    private static int side(int[] high, int s, int line, int k, int step) {
+        int x = s < 2 ? k : line + (s == 2 ? -step : step), z = s < 2 ? line + (s == 0 ? step : -step) : k;
+        return x < 0 || z < 0 || x > 15 || z > 15 ? 0 : high[z * 16 + x];
+    }
+    private static final java.util.Map<int[], int[]> TURNED = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+    private static int[] turned(int[] px) {
+        return TURNED.computeIfAbsent(px, p -> { int[] t = new int[256]; for (int k = 0; k < 256; k++) t[(k & 15) * 16 + (k >> 4)] = p[k]; return t; });
     }
 }

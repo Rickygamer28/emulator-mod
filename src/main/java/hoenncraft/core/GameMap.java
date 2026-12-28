@@ -243,6 +243,8 @@ public final class GameMap {
         // The corners of an island count as water in the game.
         if (was == Kind.WATER && !inside() && Pixels.solid(rock(id[i])) >= 40) return Kind.SOLID;
         if (was != Kind.TREE && was != Kind.ROCK && was != Kind.SOLID) return was;
+        // Open grass on which the game simply does not let you walk.
+        if (was != Kind.SOLID && !underground() && Pixels.meadow(picture(id[i])) >= 226) return Kind.SOLID;
         int[] px = cutout(id[i]);
         int n = Pixels.solid(px), ink = Pixels.ink(px), green = Pixels.green(px);
         if (isWetTile(id[i])) n = Pixels.solid(rock(id[i]));
@@ -391,6 +393,7 @@ public final class GameMap {
     int[] content(int x, int z) {
         int i = index(x, z);
         if (house[i] != null || kind[i] == Kind.VOID || kind[i] == Kind.WATER) return null;
+        if (outdoors && blocked[i] && (flower(id[i]) != null || Pixels.meadow(picture(id[i])) >= 226)) return null;
         if (isWall(x, z)) {
             int[] wall = plainWall[wallRow(x, z)];
             if (wall == null || wallTop(x) > 0 && z < 4) return null;
@@ -406,6 +409,7 @@ public final class GameMap {
         }
         if (!isLoose(x, z)) return null;
         int[] px = stony[i] || isWetTile(id[i]) && !inside() ? rock(id[i]) : cutout(id[i]);
+        if (!inside() && rules.isThing(tileName(id[i]))) px = Pixels.mown(px);
         if (inside() && Pixels.black(px) >= 40) {
             px = px.clone();
             for (int p = 0; p < 256; p++) if (Pixels.isBlack(px[p])) px[p] = 0;
@@ -842,6 +846,27 @@ public final class GameMap {
             return best < 0 || count.get(best) < 2 ? new int[0] : picture(best);
         }).length == 0 ? null : floorOf.get(z);
     }
+
+    private final Map<Integer, Piece> flowers = new ConcurrentHashMap<>();
+    /** The flowers on a piece of open ground that you can walk through: petals over leaves, by themselves in the grass. */
+    boolean isFlower(int x, int z) {
+        int i = index(x, z);
+        return i >= 0 && outdoors && (blocked[i] ? kind[i] == Kind.SOLID : kind[i] == Kind.GROUND) && behaviour[i] == 0 && thing[i] == null && ramp[i] == null && flower(id[i]) != null;
+    }
+    Piece flower(int tile) {
+        Piece p = flowers.computeIfAbsent(tile, t -> {
+            int[] px = picture(t);
+            int petals = 0, leaves = 0, edge = 0;
+            for (int k = 0; k < 256; k++) {
+                if (px[k] == 0) continue;
+                if (Carver.isPetal(px[k])) petals++; else if (Carver.isLeaf(px[k])) leaves++;
+                if ((Carver.isPetal(px[k]) || Carver.isLeaf(px[k])) && ((k & 15) == 0 || (k & 15) == 15 || k < 16 || k >= 240)) edge++;
+            }
+            return petals < 30 || petals > 100 || leaves < 55 || Pixels.meadow(px) < 80 || edge > 20 ? NONE : Carver.flower(px);
+        });
+        return p == NONE ? null : p;
+    }
+    private static final Piece NONE = new Piece("", List.of());
 
     /** Something that stands on the floor by itself, as opposed to cliffs, trees, walls and buildings. */
     boolean isLoose(int x, int z) {
@@ -1607,7 +1632,7 @@ public final class GameMap {
     /** A corner where a ledge moves up or down a row: the land above ends there, just as it does at the ledge. */
     final boolean[] lip;
     private boolean isLip(int i) {
-        if (inside() || underground() || kind[i] != Kind.SOLID && kind[i] != Kind.ROCK || isWetTile(id[i])) return false;
+        if (inside() || underground() || kind[i] != Kind.SOLID && kind[i] != Kind.ROCK || isWetTile(id[i]) || rules.isThing(tileName(id[i]))) return false;
         Set<Integer> stone = new HashSet<>();
         for (int k = 0; k < 9; k++) { int j = index(i % width + k % 3 - 1, i / width + k / 3 - 1); if (j >= 0 && kind[j] == Kind.LEDGE && (k & 1) == 1) for (int c : picture(id[j])) stone.add(c); }
         if (stone.isEmpty()) return false;
@@ -1674,7 +1699,7 @@ public final class GameMap {
                     if (!seen[j]) { seen[j] = true; queue.add(j); }
                 }
             }
-            if (closed && cells.size() <= 40) for (int i : cells) { kind[i] = Kind.ROCK; blocked[i] = true; }
+            if (closed && cells.size() <= 40) for (int i : cells) if (flower(id[i]) == null) { kind[i] = Kind.ROCK; blocked[i] = true; }
         }
     }
     private Set<Integer> meadow;
@@ -1719,7 +1744,10 @@ public final class GameMap {
             return px;
         });
     }
-    private boolean isWetRock(int i) { return blocked[i] && house[i] == null && (kind[i] == Kind.ROCK || kind[i] == Kind.SOLID) && (isWetTile(id[i]) || isDusty(id[i])); }
+    private boolean isWetRock(int i) {
+        if (!inside() && blocked[i] && kind[i] == Kind.SOLID && (rules.isThing(tileName(id[i])) || flower(id[i]) != null)) return false;
+        return blocked[i] && house[i] == null && (kind[i] == Kind.ROCK || kind[i] == Kind.SOLID) && (isWetTile(id[i]) || isDusty(id[i]));
+    }
     private final Map<Integer, Boolean> dusty = new HashMap<>();
     /** A piece of rock on sand. */
     private boolean isDusty(int metatile) {

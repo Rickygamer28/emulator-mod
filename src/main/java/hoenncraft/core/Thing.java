@@ -30,6 +30,8 @@ public class Thing {
     boolean canopy;
     int uses;
     boolean boat;
+    /** A rock in the water, which never gets thinner towards its foot. */
+    boolean mound;
     /** Known to be one thing, whatever its outline looks like. */
     boolean single;
     /** For what stands against the back wall: the row where the wall meets the floor. */
@@ -405,7 +407,7 @@ public class Thing {
         else if (form == Form.THIN) stand();
         else if (form == Form.STAND && isPlant()) plant();
         else if ((form == Form.ROUND || form == Form.SEAT && chair() == 0) && drum()) { }
-        else if (form == Form.STAND || form == Form.ROUND) inflate();
+        else if (form == Form.STAND || form == Form.ROUND) { if (mound) spread(); inflate(); }
         else if (form == Form.SEAT && chair() != 0) seat();
         else if (form == Form.SEAT) { form = Form.BOX; measure(0, false, false); solid(); form = Form.SEAT; }
         else if (form == Form.BOX) furniture();
@@ -1007,6 +1009,21 @@ public class Thing {
      * Plants, statues, balls and rocks: every row of the picture is as deep as it is wide, so the thing is round from
      * every side. Seen from the front it still is the picture.
      */
+    /** The picture shows the round edge of a rock from above; what stands in the water is as wide there as anywhere. */
+    private void spread() {
+        int l = w, r = -1;
+        for (int y = first(); y < last(); y++) {
+            if (left(y) < 0) continue;
+            int from = left(y), to = right(y) - 1;
+            // It even spreads out a little more towards the water.
+            boolean wider = y % 3 == 0 && r >= 0 && from >= l && to <= r;
+            l = Math.max(0, Math.min(l - (wider ? 1 : 0), from));
+            r = Math.min(w - 1, Math.max(r + (wider ? 1 : 0), to));
+            // Past its own end, a row repeats itself backwards.
+            for (int x = from - 1; x >= l; x--) px[y * w + x] = px[y * w + Math.min(to, 2 * from - x)];
+            for (int x = to + 1; x <= r; x++) px[y * w + x] = px[y * w + Math.max(l, 2 * to - x)];
+        }
+    }
     private void inflate() {
         int bottom = last(), widest = 0;
         boolean row = wide > 1 && columnsSlim(); // several plants beside each other

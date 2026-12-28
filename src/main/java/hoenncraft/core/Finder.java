@@ -338,6 +338,7 @@ final class Finder {
                 }
                 if (onlyAbove && cells.size() == 1 && (t.chair() != 0 || m.isSeat(x0, z0))) t.form = Thing.Form.SEAT;
                 t.boat = afloat && wide > 1 && deep > 1;
+                t.mound = wet && !t.boat && t.isBoulder(false, true);
                 rules.apply(t);
                 model = t.pieces();
             } catch (RuntimeException e) {

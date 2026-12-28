@@ -215,10 +215,38 @@ final class Pixels {
         return solid(out) < 16 ? fill(px) : fill(out);
     }
 
+    /** How much of a picture is the blue-green grass of open ground, with its shade; leaves are yellower. */
+    static int meadow(int[] px) {
+        int n = 0;
+        for (int c : px) { int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255; if (g > b && b > r + 6) n++; }
+        return n;
+    }
+    /** The same without the grass that can be reached from the edge. */
+    static int[] mown(int[] px) {
+        int[] out = px.clone();
+        java.util.ArrayDeque<Integer> todo = new java.util.ArrayDeque<>();
+        for (int k = 0; k < 16; k++) for (int i : new int[] {k, 240 + k, k * 16, k * 16 + 15}) todo.add(i);
+        boolean[] seen = new boolean[256];
+        while (!todo.isEmpty()) {
+            int i = todo.poll();
+            if (seen[i]) continue;
+            seen[i] = true;
+            int c = px[i], r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+            if (c != 0 && !(g > b && b > r + 6)) continue;
+            out[i] = 0;
+            if ((i & 15) > 0) todo.add(i - 1);
+            if ((i & 15) < 15) todo.add(i + 1);
+            if (i > 15) todo.add(i - 16);
+            if (i < 240) todo.add(i + 16);
+        }
+        return out;
+    }
     /** How much of a tree tile is trunk. */
     static int trunk(int[] px) {
         int n = 0;
-        for (int c : px) if (c != 0 && (c >> 16 & 255) > (c >> 8 & 255) + 8) n++;
+        // Under a coat of ash the leaves are reddish too, but not as dark.
+        boolean ash = green(px) < 20;
+        for (int c : px) if (c != 0 && (c >> 16 & 255) > (c >> 8 & 255) + 8 && (!ash || (c >> 16 & 255) < 120)) n++;
         return n;
     }
     /** Positive when the picture carries on to the right (the left half of a tree), negative for the right half. */

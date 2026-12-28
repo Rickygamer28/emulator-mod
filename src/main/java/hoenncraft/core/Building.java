@@ -285,7 +285,8 @@ final class Building extends Thing {
             int z = Math.min(ground, base), start = z, tall = 0, slope = 0, lowest = z, under = -1;
             List<Integer> profile = new ArrayList<>();
             for (int y = z - 1; y >= topRow[x]; y--) {
-                if (isWall(x, y) || z <= back || (mark(x, y) == 3 || !flat && mark(x, y) == 0) && slope++ % 3 == 0) {
+                // Where the front turns the corner it lies further back, and so does the edge of the roof above it.
+                if (isWall(x, y) || y > eave - bevel && y <= eave && eave > 0 && mark(x, y) == 0 || z <= back || (mark(x, y) == 3 || !flat && mark(x, y) == 0) && slope++ % 3 == 0) {
                     // Something standing on the roof, such as a mast: it is not as deep as the building.
                     if (mark(x, y) != 1 || z == start) under = -1; else if (under < 0) under = tall;
                     climb(up, z, tall++, y);

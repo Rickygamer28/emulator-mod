@@ -102,6 +102,8 @@ public final class Rules {
         }
         return false;
     }
+    /** Is this tile known to be a thing of its own? */
+    boolean isThing(String tile) { String[] r = rules.get(tile); return r != null && r[1].equals("solid"); }
     GameMap.Kind kind(String tile, GameMap.Kind guess) {
         String[] r = rules.get(tile);
         if (r == null) return guess;

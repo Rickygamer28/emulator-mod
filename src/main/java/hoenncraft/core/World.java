@@ -616,6 +616,7 @@ public final class World {
                     barrier(c, moving < 0 ? top - 1 : top + 1, top + 2);
                 }
                 pieces(c, m, m.index(lx, lz), sx, sz, top, Art.Family.OVER, false);
+                if (corner && c[top + 1] == null && m.isFlower(lx, lz)) c[top + 1] = art.block(Art.Family.OVER, m.flower(id));
                 House above = m.canopy[m.index(lx, lz)];
                 if (corner && above != null) for (int level = 0; level < 24 && top + 1 + level * 2 < HEIGHT; level++) {
                     Piece piece = above.pieces.get(new Thing.Spot(lx - above.x, lz - above.z, level));
@@ -739,6 +740,7 @@ public final class World {
         boolean flat = m.thing[i] != null && m.thing[i].form == Thing.Form.FLAT;
         c[top] = flat || m.thing[i] == null && (!m.inside() || Pixels.black(m.picture(m.id[i])) < 40) ? ground(m, m.id[i], sx, sz) : cleared(m, x, z, sx, sz);
         pieces(c, m, i, sx, sz, top, Art.Family.OBJECT, false);
+        if (sx == 0 && sz == 0 && c[top + 1] == null && m.isFlower(x, z)) c[top + 1] = art.block(Art.Family.OVER, m.flower(m.id[i]));
         barrier(c, top + 1, top + 2);
     }
 
@@ -818,7 +820,10 @@ public final class World {
         int above = up.tree() ? up.trunk() : own, below = down.tree() ? down.trunk() : own;
         // Where the picture gives no hint, pairs start at even positions on the map.
         boolean front = own > above || own > below || own == above && own == below && (z - here.map().worldZ & 1) == 1;
-        boolean rightSide = lean < 0 || lean == 0 && (x - here.map().worldX & 1) == 1;
+        int first = here.map().worldX;
+        // Or, better, at the first tree of the row.
+        if (lean == 0 && at(x, z) == here.map()) for (int k = x; k >= here.map().worldX && k > x - 40; k--) if (!place(k, z).tree()) { first = k + 1; break; }
+        boolean rightSide = lean < 0 || lean == 0 && (x - first & 1) == 1;
         Place beside = rightSide ? left : right;
         int partner = beside.tree() ? rightSide ? x - 1 : x + 1 : x;
         int leftX = rightSide ? partner : x, rightX = rightSide ? x : partner;
@@ -833,9 +838,17 @@ public final class World {
         boolean front = t.front, rightSide = t.right;
         int leftX = t.leftX, rightX = t.rightX, crown = t.crown, trunk = t.trunk, otherZ = front ? z - 1 : z + 1, partner = rightSide ? leftX : rightX;
         Place here = place(x, z), beside = place(rightSide ? x - 1 : x + 1, z), behind = place(x, otherZ), across = place(partner, otherZ);
-        // Corners at different heights, next to a cliff, cannot share one tree.
-        boolean whole = beside.tree() && behind.tree() && across.tree()
-            && beside.height() == here.height() && behind.height() == here.height() && across.height() == here.height();
+        // Corners at different heights, next to a cliff, share the highest one, unless they are too far apart.
+        boolean whole = beside.tree() && behind.tree() && across.tree();
+        if (whole) {
+            int high = Math.max(Math.max(here.height(), beside.height()), Math.max(behind.height(), across.height())), low = Math.min(Math.min(here.height(), beside.height()), Math.min(behind.height(), across.height()));
+            whole = high - low <= 4;
+            if (whole && high > here.height()) {
+                int up = top + high - here.height();
+                for (int y = top; y < up; y++) c[y] = ground(m, m.plain(), sx, sz);
+                top = up;
+            }
+        }
         // Deeper in the forest the ground rises and the trees are taller. A whole tree stands on one level.
         Land land = land(x, z);
         int rise = 0, extra = 0;
@@ -853,7 +866,7 @@ public final class World {
             for (int y = high - 6; y <= high && y < HEIGHT; y++) c[y] = rock(peak, peakTile, peak.picture(peakTile), y, sx, sz);
             return;
         }
-        foundation(c, top + rise);
+        for (int y = top; y < top + rise; y++) if (c[y] == null) c[y] = "dirt";
         c[top + rise] = ground(m, m.plain(), sx, sz);
         if (sx == 0 && sz == 0 && !art.closed()) for (int k = 0; k < 3; k++) treePart(k, whole, rightSide, front, place(leftX, trunk), place(rightX, trunk), place(leftX, crown), place(rightX, crown));
         if (sx == 0 && sz == 0) for (int k = 0; k < 2 + extra; k++)
@@ -878,6 +891,7 @@ public final class World {
             int[] r = high ? Pixels.leaves(topRight.cutout()) : Pixels.fill(lowRight.cutout());
             // The middle of a tall tree: the lower half of its crown above the upper half of what is below.
             if (part == 2) { l = between(topLeft.cutout(), lowLeft.cutout()); r = between(topRight.cutout(), lowRight.cutout()); }
+            if (part == 0) { l = l.clone(); r = r.clone(); Carver.bark(l, r); }
             int[] facing = front == right ? r : l, side = front == right ? l : r;
             int[] plan = Pixels.leaves((right ? topRight : topLeft).cutout());
             if (front) plan = Pixels.upsideDown(plan);

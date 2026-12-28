@@ -10,6 +10,7 @@ import hoenncraft.core.Script;
 import hoenncraft.core.Stage;
 import hoenncraft.core.Story;
 import hoenncraft.core.World;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -69,7 +70,17 @@ public final class Adventure implements Stage {
     private final Map<Integer, Integer> habits = new HashMap<>();
     /** Tiles changed by scripts, so a map can be put back in order. Shared, because the blocks are. */
     private static final Map<Integer, Set<Long>> CHANGED = new HashMap<>();
-    private final List<Entity> wild = new ArrayList<>();
+    /** A wild Pokemon, what it lives on, and the last place where it was where it belongs. */
+    private static final class Roamer {
+        final Entity body;
+        final GameMap map;
+        final boolean sea;
+        double x, y, z;
+        Roamer(Entity body, GameMap map, boolean sea, World.Spot at) { this.body = body; this.map = map; this.sea = sea; x = at.x(); y = at.y(); z = at.z(); }
+    }
+    private final List<Roamer> wild = new ArrayList<>();
+    /** The wild Pokemon of an earlier visit are not kept: nobody would look after them any more. */
+    public static boolean stray(Entity e) { return Mons.HERE != null && Mons.HERE.stray(e); }
     private Someone self;
     private Script script;
     private Someone challenger;
@@ -190,7 +201,7 @@ public final class Adventure implements Stage {
         if (open) closeText();
         folk.values().forEach(m -> m.values().forEach(this::vanish));
         folk.clear();
-        wild.forEach(e -> { if (e.isAlive() && Mons.HERE != null) e.discard(); });
+        wild.forEach(r -> { if (r.body.isAlive() && Mons.HERE != null) r.body.discard(); });
         wild.clear();
         if (frozen || dark) { freeze(false); fade(false); }
         script = null;
@@ -220,8 +231,9 @@ public final class Adventure implements Stage {
             return;
         }
         World.Cell cell = world.cell(player.getBlockX(), player.getBlockZ());
-        if (cell == null) return;
         if (Mons.HERE != null && Mons.HERE.fighting(player)) return;
+        if (script == null && challenger == null && question == null && astray(cell)) return;
+        if (cell == null) return;
         if (outcome != 0) { int how = outcome; outcome = 0; if (script != null) script.resume(how); }
         if (script == null && challenger == null && !boat(cell)) return;
         if (cell.map().key() != story.place || warped) enter(cell.map(), warped);
@@ -258,6 +270,7 @@ public final class Adventure implements Stage {
         for (Map<Integer, Someone> m : folk.values()) for (Someone s : m.values()) live(s);
         push(cell);
         if (down(cell)) return;
+        if (clock % 5 == 0) herd();
         if (clock % 30 == 0) nature(cell);
         if (clock % 1200 == 0) save();
     }
@@ -273,6 +286,7 @@ public final class Adventure implements Stage {
     }
     private void finish() {
         script = null;
+        safe = null;
         closeText();
         if (frozen) freeze(false);
         if (dark && !warped) fade(false);
@@ -721,17 +735,19 @@ public final class Adventure implements Stage {
     /** Wild Pokemon in the grass, in caves and on the water, as listed for this map. */
     private void nature(World.Cell me) {
         if (Mons.HERE == null || Mons.HERE.size(player) == 0) return;
-        for (Iterator<Entity> i = wild.iterator(); i.hasNext(); ) {
-            Entity e = i.next();
+        for (Iterator<Roamer> i = wild.iterator(); i.hasNext(); ) {
+            Entity e = i.next().body;
             if (!e.isAlive()) i.remove();
             else if (e.distanceToSqr(player) > 60 * 60) { if (!Mons.HERE.fighting(player)) e.discard(); i.remove(); }
         }
         Book.Habitat h = book.habitat(me.map().group, me.map().num);
         if (h == null || wild.size() >= 7) return;
         var random = player.getRandom();
-        for (int tries = 0; tries < 24; tries++) {
+        java.util.BitSet near = near(me);
+        for (int tries = 0; tries < 40; tries++) {
             int x = me.x() + random.nextInt(25) - 12, z = me.z() + random.nextInt(25) - 12;
-            if (Math.abs(x - me.x()) + Math.abs(z - me.z()) < 4) continue;
+            int at = me.map().index(x, z);
+            if (Math.abs(x - me.x()) + Math.abs(z - me.z()) < 4 || at < 0 || !near.get(at)) continue;
             int what = me.map().behaviour(x, z);
             boolean land = me.map().walkable(x, z) && (what == 2 || what == 3 || what == 6 || what == 8 || what == 9 || what == 11 || what == 36), sea = me.map().isOpenWater(x, z);
             List<Book.Wild> list = land ? h.land() : sea ? h.water() : List.of();
@@ -740,9 +756,73 @@ public final class Adventure implements Stage {
             World.Spot spot = world.spot(me.map(), x, z);
             if (!player.serverLevel().hasChunkAt(BlockPos.containing(spot.x(), spot.y(), spot.z()))) continue;
             Entity e = Mons.HERE.spawn(player.serverLevel(), spot.x(), spot.y(), spot.z(), book.dex(w.species()), w.low() + random.nextInt(w.high() - w.low() + 1));
-            if (e != null) wild.add(e);
+            if (e == null) return;
+            // Too big for this spot, or half inside a rock.
+            if (!e.level().noCollision(e, e.getBoundingBox().move(0, 0.1, 0).deflate(0.05))) { e.discard(); continue; }
+            wild.add(new Roamer(e, me.map(), sea, spot));
             return;
         }
+    }
+    /** Every cell of this map around the player that one can get to from here. */
+    private java.util.BitSet near(World.Cell me) {
+        GameMap m = me.map();
+        java.util.BitSet seen = new java.util.BitSet();
+        ArrayDeque<Integer> todo = new ArrayDeque<>();
+        int start = m.index(me.x(), me.z());
+        seen.set(start);
+        todo.add(start);
+        while (!todo.isEmpty()) {
+            int i = todo.poll(), x = i % m.width, z = i / m.width;
+            for (int k = 0; k < 4; k++) {
+                int j = m.index(x + DX[k], z + DZ[k]);
+                if (j < 0 || seen.get(j) || Math.abs(x + DX[k] - me.x()) > 13 || Math.abs(z + DZ[k] - me.z()) > 13) continue;
+                if (m.isWarpCell(x + DX[k], z + DZ[k]) || !World.crosses(m, i, m, j, k)) continue;
+                seen.set(j);
+                todo.add(j);
+            }
+        }
+        return seen;
+    }
+    /** Is a wild Pokemon still on its own map, on the kind of ground it lives on, and not up on a roof? */
+    private boolean belongs(Roamer r) {
+        World.Cell c = world.cell(r.body.getBlockX(), r.body.getBlockZ());
+        if (c == null || c.map() != r.map || c.map().isWarpCell(c.x(), c.z())) return false;
+        if (r.sea != c.map().isOpenWater(c.x(), c.z()) || !r.sea && !c.map().walkable(c.x(), c.z())) return false;
+        double up = r.body.getY() - World.groundHeight(c.map(), c.x(), c.z());
+        return up > (r.sea ? -12 : -1) && up < 4.5;
+    }
+    /** Wild Pokemon that got somewhere they do not belong go back to where they were. */
+    private void herd() {
+        for (Roamer r : wild) {
+            if (!r.body.isAlive()) continue;
+            if (belongs(r)) { if (r.body.onGround() || r.body.isInWater()) { r.x = r.body.getX(); r.y = r.body.getY(); r.z = r.body.getZ(); } continue; }
+            r.body.teleportTo(r.x, r.y, r.z);
+            r.body.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+            if (r.body instanceof net.minecraft.world.entity.Mob m) m.getNavigation().stop();
+        }
+    }
+    /** For the tests: how many wild Pokemon there are, and how many of them are out of bounds. */
+    public String wildlife() { return wild.size() + " wild, " + wild.stream().filter(r -> r.body.isAlive() && !belongs(r)).count() + " out of bounds"; }
+
+    private double[] safe;
+    private int astray;
+    /** The invisible walls keep everybody in. Should somebody still get out, by a horse or an ender pearl, they are put back. */
+    private boolean astray(World.Cell c) {
+        if (player.isCreative() || player.isSpectator() || warped) { astray = 0; safe = null; return false; }
+        int put = c == null ? 0 : laid.getOrDefault(key(c.x(), c.z()), 0), i = c == null ? -1 : c.map().index(c.x(), c.z());
+        boolean fine = c != null && (World.passable(c.map(), i) || c.map().isWarpCell(c.x(), c.z()) || put != 0 && put < 0x400);
+        if (fine) {
+            astray = 0;
+            if (player.onGround() || player.isInWater()) safe = new double[] {player.getX(), player.getY(), player.getZ()};
+            return false;
+        }
+        if (safe == null || ++astray < 10) return false;
+        astray = 0;
+        player.stopRiding();
+        player.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+        player.connection.teleport(safe[0], safe[1], safe[2], player.getYRot(), player.getXRot());
+        player.resetFallDistance();
+        return true;
     }
     private Book.Wild pick(List<Book.Wild> all) {
         int n = player.getRandom().nextInt(all.stream().mapToInt(Book.Wild::chance).sum());
@@ -1101,7 +1181,7 @@ public final class Adventure implements Stage {
     // ---- for the tests ----
     public void meet(int id) { talk(story.place, id); }
     public String state() {
-        return "place " + story.place + " people " + bodies() + " wild " + wild.size() + " script " + (script != null) + " party " + partySize() + " able " + ableToFight() + " fighting " + (Mons.HERE != null && Mons.HERE.fighting(player)) + " money " + story.money;
+        return "place " + story.place + " people " + bodies() + " " + wildlife() + " script " + (script != null) + " party " + partySize() + " able " + ableToFight() + " fighting " + (Mons.HERE != null && Mons.HERE.fighting(player)) + " money " + story.money;
     }
     public Story story() { return story; }
     public void startNow(boolean girl) { offered = true; begin(girl); }

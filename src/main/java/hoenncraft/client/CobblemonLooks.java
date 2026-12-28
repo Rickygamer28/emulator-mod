@@ -175,7 +175,7 @@ final class CobblemonLooks implements Looks {
     }
     /** Walls push the camera closer. */
     private static Vec3 place(Minecraft mc, LocalPlayer me, Vec3 from, Vec3 to) {
-        HitResult hit = mc.level.clip(new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, me));
+        HitResult hit = mc.level.clip(new ClipContext(from, to, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, me));
         return hit.getType() == HitResult.Type.MISS ? to : from.lerp(hit.getLocation(), 0.85);
     }
 }

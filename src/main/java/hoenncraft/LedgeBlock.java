@@ -1,7 +1,7 @@
 package hoenncraft;
 
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.RenderShape;
@@ -30,7 +30,7 @@ public final class LedgeBlock extends Block {
     @Override protected float getShadeBrightness(BlockState state, BlockGetter level, BlockPos pos) { return 1; }
 
     @Override protected VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
-        if (!(context instanceof EntityCollisionContext c) || !(c.getEntity() instanceof Player player)) return Shapes.empty();
+        if (!(context instanceof EntityCollisionContext c) || !(c.getEntity() instanceof LivingEntity player)) return Shapes.empty();
         // A tile is two blocks wide. Whoever is past its lower edge comes from below.
         double x = player.getX() - (pos.getX() & ~1), z = player.getZ() - (pos.getZ() & ~1);
         boolean east = x >= 2, west = x <= 0, north = z <= 0, south = z >= 2;

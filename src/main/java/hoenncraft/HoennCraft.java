@@ -63,7 +63,7 @@ public final class HoennCraft {
 
     private static final ResourceLocation PACE = ResourceLocation.fromNamespaceAndPath(ID, "hoenn_pace");
     /** Goes up whenever Hoenn is laid out differently, so that worlds made by older versions get rebuilt. */
-    private static final int LAYOUT = 19;
+    private static final int LAYOUT = 20;
     /** The first layout in which every map already lay where it lies now; from there on nobody has to be moved. */
     private static final int SAME_PLACES = 12;
 
@@ -76,6 +76,7 @@ public final class HoennCraft {
         for (Art.Family family : Art.Family.values())
             for (int i = 0; i < family.blocks; i++) BLOCKS.register(family.id(i), () -> new TileBlock(family));
         BLOCKS.register("ledge", LedgeBlock::new);
+        BLOCKS.register("edge", EdgeBlock::new);
         BLOCKS.register("deck", DeckBlock::new);
         BLOCKS.register("slope", SlopeBlock::new);
         BLOCKS.register(modBus);
@@ -86,6 +87,7 @@ public final class HoennCraft {
         NeoForge.EVENT_BUS.addListener((ServerAboutToStartEvent e) -> Adventure.starting());
         NeoForge.EVENT_BUS.addListener((ServerStoppedEvent e) -> Adventure.clear());
         NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post e) -> { Adventure.serverTick(); if (e.getServer().getTickCount() % 100 == 0 && !e.getServer().getPlayerList().getPlayers().isEmpty()) Adventure.compare(e.getServer()); });
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.EntityJoinLevelEvent e) -> { if (e.loadedFromDisk() && e.getLevel().dimension() == HOENN && Adventure.stray(e.getEntity())) e.setCanceled(true); });
         NeoForge.EVENT_BUS.addListener(HoennCraft::commands);
         NeoForge.EVENT_BUS.addListener(HoennCraft::tick);
         NeoForge.EVENT_BUS.addListener(HoennCraft::login);

@@ -44,6 +44,9 @@ public final class TileBlock extends Block {
 
     @Override
     protected VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+        // The picture of the water, or a twig, in the middle of an invisible wall.
+        if ((family == Art.Family.FLAT || family == Art.Family.OVER) && closed(level.getBlockState(pos.above()))) return EdgeBlock.blocks(context) ? net.minecraft.world.phys.shapes.Shapes.block() : net.minecraft.world.phys.shapes.Shapes.empty();
         return family == Art.Family.OBJECT ? TALL : super.getCollisionShape(state, level, pos, context);
     }
+    private static boolean closed(BlockState above) { return EdgeBlock.closes(above) || above.getBlock() instanceof TileBlock t && t.family == Art.Family.OBJECT; }
 }

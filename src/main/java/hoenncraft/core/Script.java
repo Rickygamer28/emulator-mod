@@ -151,7 +151,7 @@ public final class Script {
             case 0x16 -> set(a[0], a[1]);
             case 0x17 -> set(a[0], story.var(a[0]) + a[1]);
             case 0x18 -> set(a[0], story.var(a[0]) - value(a[1]));
-            case 0x19 -> set(a[0], story.var(a[1]));
+            case 0x19 -> set(a[0], a[1] < 0x4000 ? Math.max(1, a[1]) : story.var(a[1])); // below 0x4000 is no variable: the game reads something that is not zero there
             case 0x1A -> set(a[0], value(a[1]));
             case 0x1B -> compare(local[a[0] & 3], local[a[1] & 3]);
             case 0x1C -> compare(local[a[0] & 3], a[1]);

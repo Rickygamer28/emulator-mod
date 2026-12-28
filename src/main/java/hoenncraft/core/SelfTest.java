@@ -284,7 +284,7 @@ public final class SelfTest {
             }
         }
     }
-    private static boolean soft(String block) { return block.startsWith("light") || block.startsWith("hoenncraft:slope") || block.startsWith("hoenncraft:over") || block.startsWith("hoenncraft:grass") || block.startsWith("hoenncraft:flat") || block.equals("water"); }
+    private static boolean soft(String block) { return block.startsWith("hoenncraft:edge") && !block.contains("way=15") || block.startsWith("light") || block.startsWith("hoenncraft:slope") || block.startsWith("hoenncraft:over") || block.startsWith("hoenncraft:grass") || block.startsWith("hoenncraft:flat") || block.equals("water"); }
 
     // ---- playing the story ----
 
@@ -459,7 +459,7 @@ public final class SelfTest {
                     int nx = x + WAYS[k][0], nz = z + WAYS[k][1], j = m.index(nx, nz);
                     if (j < 0) {
                         World.Cell next = world.cell((m.worldX + nx) * 2, (m.worldZ + nz) * 2);
-                        if (next != null && next.map().outdoors == m.outdoors && p.passes(next.map(), next.x(), next.z(), false)) out.add(new Door(next.map(), next.x(), next.z(), false));
+                        if (next != null && next.map().outdoors == m.outdoors && p.passes(next.map(), next.x(), next.z(), false) && World.crosses(m, i, next.map(), next.map().index(next.x(), next.z()), k)) out.add(new Door(next.map(), next.x(), next.z(), false));
                         continue;
                     }
                     // Whoever is there, or behind the counter.
@@ -504,7 +504,7 @@ public final class SelfTest {
                         if (seen.get(land) || !p.passes(m, land % m.width, land / m.width, true)) continue;
                     } else {
                         if (!p.passes(m, nx, nz, true)) { if (m.isOpenWater(nx, nz) && round > 0) blocked.putIfAbsent(at(m) + " water", "needs Surf"); continue; }
-                        if (climb(m, i, j) > 1 && !p.laid.containsKey(j)) continue;
+                        if (!p.laid.containsKey(j) && !p.laid.containsKey(i) && (climb(m, i, j) > 1 || !World.crosses(m, i, m, j, k))) continue;
                     }
                     Events.Trigger set = null;
                     for (Events.Trigger t : m.events.triggers) if (t.x() == land % m.width && t.z() == land / m.width) {

@@ -84,6 +84,8 @@ final class CobblemonMons implements Mons {
         }
     }
 
+    @Override public boolean stray(Entity e) { return e instanceof PokemonEntity p && p.getOwnerUUID() == null && p.getTethering() == null && p.getPokemon().isWild(); }
+
     private static PlayerPartyStore party(ServerPlayer p) { return Cobblemon.INSTANCE.getStorage().getParty(p); }
     private static List<Pokemon> all(ServerPlayer p) {
         List<Pokemon> out = new ArrayList<>();

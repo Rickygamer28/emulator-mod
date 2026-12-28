@@ -301,7 +301,73 @@ public final class World {
             // Invisible walls, so nobody walks off the edge of a room.
             for (int y = FLOOR; y < GROUND + 24; y++) c[y] = "barrier";
         }
+        seal(c, m, x, z, sx, sz);
         return c;
+    }
+
+    // ---- invisible walls ----
+
+    /** How far an invisible wall rises above the ground beside it. */
+    private static final int TALL = 5;
+    private static final String FULL = "hoenncraft:edge[way=15]", WET = "hoenncraft:edge[way=15,waterlogged=true]";
+    /** Can somebody be here at all, by the rules of the game: on foot, swimming, or jumping down a ledge? */
+    public static boolean passable(GameMap m, int i) {
+        int x = i % m.width, z = i / m.width;
+        return m.walkable(x, z) || m.isOpenWater(x, z) || m.kind[i] == GameMap.Kind.LEDGE;
+    }
+    /**
+     * Does the game let you go from cell i of one map to cell j right beside it? Ways are 0 south, 1 north, 2 west and
+     * 3 east. Two pieces of ground at different levels do not join, not even where they touch.
+     */
+    public static boolean crosses(GameMap a, int i, GameMap b, int j, int way) {
+        if (!passable(b, j)) return false;
+        int p = a.behaviour[i], q = b.behaviour[j];
+        if (Behaviour.shut(p, way) || Behaviour.shut(q, way ^ 1)) return false;
+        boolean from = a.kind[i] == GameMap.Kind.LEDGE, to = b.kind[j] == GameMap.Kind.LEDGE;
+        if (from && to) return true;
+        if (to) return Behaviour.down(q, way);
+        if (from) return Behaviour.down(p, way) || Behaviour.down(p, way ^ 1); // on, or back before jumping
+        boolean swim = a.isOpenWater(i % a.width, i / a.width), sea = b.isOpenWater(j % b.width, j / b.width);
+        int e = a.elevation[i], f = b.elevation[j];
+        if (swim && sea) return true;
+        if (swim != sea) { int shore = swim ? f : e; return shore == 0 || shore == 1 || shore == 3 || shore == 15; }
+        return e == f || e == 0 || f == 0 || e == 15 || f == 15;
+    }
+    /** Closes everything the game does not let you walk on, and the lines the game does not let you cross. */
+    private void seal(String[] c, GameMap m, int x, int z, int sx, int sz) {
+        int i = m == null ? -1 : m.index(x - m.worldX, z - m.worldZ);
+        if (i >= 0 && passable(m, i)) edges(c, m, i, x, z, sx, sz);
+        else {
+            int high = -1;
+            for (int q = 0; q < 9; q++) {
+                GameMap n = at(x + q % 3 - 1, z + q / 3 - 1);
+                int j = n == null ? -1 : n.index(x + q % 3 - 1 - n.worldX, z + q / 3 - 1 - n.worldZ);
+                if (j >= 0 && passable(n, j)) high = Math.max(high, n.height[j]);
+            }
+            if (high >= 0) for (int y = FLOOR + 1; y <= GROUND + high + TALL && y < HEIGHT; y++) {
+                if (c[y] == null) c[y] = FULL;
+                else if (c[y].equals("water") || c[y].equals("seagrass")) c[y] = WET;
+            }
+        }
+        for (int y = 0; y < HEIGHT; y++) if ("barrier".equals(c[y])) c[y] = FULL;
+    }
+    /** Thin walls along the sides of a cell that lead to ground the game does not join to it. */
+    private void edges(String[] c, GameMap m, int i, int x, int z, int sx, int sz) {
+        if (Behaviour.isWarp(m.behaviour[i])) return;
+        int way = 0;
+        for (int k : new int[] {sz == 1 ? 0 : 1, sx == 0 ? 2 : 3}) {
+            int nx = x + (k == 2 ? -1 : k == 3 ? 1 : 0), nz = z + (k == 0 ? 1 : k == 1 ? -1 : 0);
+            GameMap n = at(nx, nz);
+            int j = n == null ? -1 : n.index(nx - n.worldX, nz - n.worldZ);
+            if (j < 0 || !passable(n, j) || Behaviour.isWarp(n.behaviour[j])) continue;
+            boolean open = crosses(m, i, n, j, k) || crosses(n, j, m, i, k ^ 1);
+            // Nobody falls off the side of a bridge.
+            if (open && m.under[i] >= 0) open = Math.abs(n.height[j] - m.height[i]) < 2;
+            if (!open) way |= 1 << k;
+        }
+        if (way == 0) return;
+        int top = GROUND + m.height(i, sx, sz);
+        for (int y = top + 1; y < top + TALL && y < HEIGHT; y++) if (c[y] == null) c[y] = "hoenncraft:edge[way=" + way + "]";
     }
 
     private static int border(GameMap n, int x, int z) { return Math.floorMod(z - n.worldZ, 2) * 2 + Math.floorMod(x - n.worldX, 2); }
@@ -926,6 +992,8 @@ public final class World {
         int i = m.index(x, z);
         if (i >= 0) replaced(c, m, m.height[i], id, solid, sx, sz);
         if (i >= 0 && m.inside() && m.open(x, z)) room(c, m, x, z, sx, sz);
+        if (i >= 0 && solid) { for (int y = GROUND + m.height[i] + 1; y <= GROUND + m.height[i] + TALL; y++) if (c[y] == null) c[y] = FULL; }
+        else if (i >= 0) edges(c, m, i, m.worldX + x, m.worldZ + z, sx, sz);
         return c;
     }
     private void replaced(String[] c, GameMap m, int height, int id, boolean solid, int sx, int sz) {
@@ -937,7 +1005,7 @@ public final class World {
         c[top + 1] = remember(m, 4, id, sx, sz, () -> upright(px, sx, sz, 1, Pixels.quarter(px, sx, sz)));
         c[top + 2] = remember(m, 5, id, sx, sz, () -> upright(px, sx, sz, 0, Pixels.quarter(px, sx, sz)));
     }
-    public int groundHeight(GameMap m, int x, int z) { int i = m.index(x, z); return GROUND + (i < 0 ? 0 : m.height[i]); }
+    public static int groundHeight(GameMap m, int x, int z) { int i = m.index(x, z); return GROUND + (i < 0 ? 0 : m.height[i]); }
 
     // ---- moving around ----
 

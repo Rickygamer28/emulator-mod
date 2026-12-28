@@ -878,7 +878,7 @@ public final class GameMap {
     /** Cells of a cave with air above them. */
     boolean airy(int x, int z) {
         int i = index(x, z);
-        return i >= 0 && kind[i] != Kind.VOID && (!blocked[i] || kind[i] == Kind.WATER || thing[i] != null || text[i] != null);
+        return i >= 0 && kind[i] != Kind.VOID && (!blocked[i] || kind[i] == Kind.WATER || kind[i] == Kind.LEDGE || thing[i] != null || text[i] != null);
     }
     /** The height of a cave's ceiling above the ground, in blocks: over the highest floor nearby, and lower at the sides. */
     int roof(int x, int z) {
@@ -1011,6 +1011,50 @@ public final class GameMap {
 
     private boolean stepped(int i) { return !blocked[i] && kind[i] != Kind.WATER && kind[i] != Kind.SHALLOW && kind[i] != Kind.VOID && kind[i] != Kind.LEDGE; }
 
+    /** A bridge is one deck from end to end, at the height of the highest ground it leads to. */
+    private void decks() {
+        boolean[] seen = new boolean[height.length];
+        for (int start = 0; start < height.length; start++) {
+            if (seen[start] || !deck(start)) continue;
+            java.util.List<Integer> all = new java.util.ArrayList<>(List.of(start));
+            seen[start] = true;
+            int top = 0;
+            for (int at = 0; at < all.size(); at++) {
+                int i = all.get(at);
+                top = Math.max(top, height[i]);
+                for (int k = 0; k < 4; k++) {
+                    int j = index(i % width + (k == 0 ? 1 : k == 1 ? -1 : 0), i / width + (k == 2 ? 1 : k == 3 ? -1 : 0));
+                    if (j >= 0 && !seen[j] && deck(j)) { seen[j] = true; all.add(j); }
+                }
+            }
+            java.util.ArrayDeque<Integer> low = new java.util.ArrayDeque<>();
+            for (int i : all) {
+                if (under[i] < 0 && top - height[i] >= 2) { under[i] = height[i]; underTile[i] = below(i); }
+                height[i] = top;
+                if (under[i] >= 0) low.add(i);
+            }
+            // Boats go under all of it, not only where the game happens to show the water.
+            while (!low.isEmpty()) {
+                int i = low.poll();
+                for (int k = 0; k < 4; k++) {
+                    int j = index(i % width + (k == 0 ? 1 : k == 1 ? -1 : 0), i / width + (k == 2 ? 1 : k == 3 ? -1 : 0));
+                    if (j < 0 || !deck(j) || under[j] >= 0 || behaviour[j] < 112 || behaviour[j] > 115) continue;
+                    under[j] = under[i];
+                    underTile[j] = underTile[i];
+                    low.add(j);
+                }
+            }
+        }
+    }
+    private boolean deck(int i) { return !blocked[i] && elevation[i] == 15 && kind[i] == Kind.BRIDGE; }
+    /** What lies under a bridge: the nearest open cell that is not part of it. */
+    private int below(int i) {
+        for (int far = 1; far < 25; far++) for (int k = 0; k < 4; k++) {
+            int j = index(i % width + (k == 0 ? far : k == 1 ? -far : 0), i / width + (k == 2 ? far : k == 3 ? -far : 0));
+            if (j >= 0 && !blocked[j] && elevation[j] != 15 && height[j] <= height[i]) return id[j];
+        }
+        return id[i];
+    }
     private void computeHeights() {
         java.util.List<int[]> steep = new java.util.ArrayList<>();
         if (inside()) return; // rooms have one floor; the numbers there only say what passes under what
@@ -1057,6 +1101,7 @@ public final class GameMap {
                 if (more > 0) steep.add(new int[] {i, from, more, far[change > 0 ? from : from + 1], change, start, start0});
             }
         }
+        decks();
         for (int[] s : steep) {
             boolean down = s[1] == 2; // north to south, or west to east
             int i = s[0], one = down ? width : 1, side = s[4] > 0 ? -1 : 1;

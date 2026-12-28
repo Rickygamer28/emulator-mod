@@ -67,6 +67,8 @@ interface Mons {
     boolean fightWild(ServerPlayer player, int number, int level, IntConsumer end);
     boolean fighting(ServerPlayer player);
     Entity spawn(ServerLevel level, double x, double y, double z, int number, int strength);
+    /** A wild Pokemon that belongs to nobody, left over from an earlier visit. */
+    boolean stray(Entity e);
     /** Called every tick, to notice battles that ended in an unusual way. */
     void tick();
 }

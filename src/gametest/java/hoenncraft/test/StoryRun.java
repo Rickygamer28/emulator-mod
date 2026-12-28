@@ -28,6 +28,9 @@ final class StoryRun {
         new Part("gift", 100, true, a -> a.meet(5), null),
         new Part("ball", 80, true, a -> a.meet(4), null),
         new Part("grass", 260, false, null, "tp @s 9 66 26 200 20"),
+        new Part("roaming", 500, false, null, null),
+        new Part("rim", 50, false, null, "tp @s 58 66 17 -90 20"),
+        new Part("line", 50, false, null, "tp @s 31 69 5 90 20"),
         new Part("wild", 40, false, null, "tp @s 25 66 24 90 25"),
         new Part("spawned", 10, false, null, "pokespawnat 22 66 24 geodude level=3 no_ai=true"),
         new Part("named", 60, false, null, "tp @s 25 66 24 90 20"),
@@ -111,7 +114,7 @@ final class StoryRun {
             return true;
         }
         // Walking at a ledge from both sides: only the way down may work.
-        mc.options.keyUp.setDown((PARTS[part].name.equals("below") || PARTS[part].name.equals("above")) && ticks > 8);
+        mc.options.keyUp.setDown((PARTS[part].name.equals("below") || PARTS[part].name.equals("above") || PARTS[part].name.equals("rim") || PARTS[part].name.equals("line")) && ticks > 8);
         if (PARTS[part].keys && ticks % 6 == 0 && mc.screen != null) {
             // Cobblemon's own battle screen: "Fight", and then the first move, which is in the same place.
             if (mc.screen.getClass().getSimpleName().equals("BattleGUI")) { if (ticks % 18 == 0) mc.screen.mouseClicked(45, 167, 0); }

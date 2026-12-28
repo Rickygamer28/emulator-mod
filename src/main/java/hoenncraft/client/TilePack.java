@@ -75,6 +75,7 @@ final class TilePack implements PackResources {
         out.put("blockstates/slope.json", utf8("{\"variants\":{\"\":{\"model\":\"hoenncraft:block/none\"}}}"));
         out.put("blockstates/deck.json", utf8("{\"variants\":{\"\":{\"model\":\"hoenncraft:block/none\"}}}"));
         out.put("blockstates/ledge.json", utf8("{\"variants\":{\"\":{\"model\":\"hoenncraft:block/none\"}}}"));
+        out.put("blockstates/edge.json", utf8("{\"variants\":{\"\":{\"model\":\"hoenncraft:block/none\"}}}"));
         out.put("models/block/flat.json", utf8("{\"render_type\":\"minecraft:cutout\",\"textures\":{\"particle\":\"#all\"},\"elements\":["
             + "{\"from\":[0,0.1,0],\"to\":[16,0.1,16],\"shade\":false,\"faces\":{"
             + "\"up\":{\"uv\":[0,0,16,16],\"texture\":\"#all\"},\"down\":{\"uv\":[0,16,16,0],\"texture\":\"#all\"}}}]}"));

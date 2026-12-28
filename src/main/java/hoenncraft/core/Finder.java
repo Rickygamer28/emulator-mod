@@ -44,7 +44,7 @@ final class Finder {
         Set<Integer> layouts = new HashSet<>();
         for (GameMap m : maps) if (layouts.add(m.layout)) count(m);
         for (GameMap m : maps) m.sort(this);
-        for (GameMap m : maps) { find(m); m.fillNiches(); m.corners(); m.escalators(); }
+        for (GameMap m : maps) { find(m); m.fillNiches(); m.corners(); m.escalators(); m.behind(); }
     }
 
     private static long pair(int a, int b, boolean down) { return ((long) a * 0x9E3779B1L ^ (long) b * 0x85EBCA6BL << 7) << 1 | (down ? 1 : 0); }
@@ -233,6 +233,48 @@ final class Finder {
         queue.add(other);
     }
 
+    /**
+     * Floorboards often show in another shade beside furniture, which then still sticks to it. Whatever looks exactly
+     * like the floor further along the same row goes, starting from the outside.
+     */
+    private static void unfloor(GameMap m, int[][] tiles, int wide, int row, int z) {
+        int[] floor = m.floorOf(z);
+        if (floor == null) return;
+        int w = wide * 16;
+        int[] px = new int[w * 16];
+        for (int x = 0; x < wide; x++) if (tiles[row * wide + x] != null) for (int y = 0; y < 16; y++) System.arraycopy(tiles[row * wide + x], y * 16, px, y * w + x * 16, 16);
+        boolean[] gone = new boolean[px.length];
+        ArrayDeque<Integer> todo = new ArrayDeque<>();
+        for (int y = 0; y < 16; y++) for (int x : new int[] {0, w - 1}) todo.add(y * w + x);
+        for (int x = 0; x < w; x++) { todo.add(x); todo.add(15 * w + x); }
+        for (int i = 0; i < px.length; i++) if (px[i] == 0) todo.add(i);
+        while (!todo.isEmpty()) {
+            int i = todo.poll(), x = i % w, y = i / w;
+            if (gone[i] || px[i] != 0 && px[i] != floor[y * 16 + (x & 15)]) continue;
+            gone[i] = true;
+            if (x > 0) todo.add(i - 1);
+            if (x < w - 1) todo.add(i + 1);
+            if (y > 0) todo.add(i - w);
+            if (y < 15) todo.add(i + w);
+        }
+        // A dark line between the boards has the colour of outlines. It only goes where the boards beside it go.
+        int count = 0;
+        for (int i = 0; i < px.length; i++) if (gone[i] && px[i] != 0 && !Pixels.isInk(px[i])) count++;
+        if (count < 6) return;
+        for (int i = 0; i < px.length; i++) {
+            if (!gone[i] || px[i] == 0) continue;
+            int up = i - w, low = i + w;
+            boolean line = Pixels.isInk(px[i]);
+            if (line && !(up < 0 || clear(px, gone, up)) || line && low < px.length && !clear(px, gone, low)) continue;
+            int x = i % w;
+            int[] t = tiles[row * wide + (x >> 4)];
+            if (t == null) continue;
+            tiles[row * wide + (x >> 4)] = t = t.clone();
+            t[i / w * 16 + (x & 15)] = 0;
+        }
+    }
+    private static boolean clear(int[] px, boolean[] gone, int i) { return px[i] == 0 || gone[i] && !Pixels.isInk(px[i]); }
+
     private void place(GameMap m, int[][] content, int[][] raw, List<Integer> cells) {
         int x0 = 9999, z0 = 9999, x1 = 0, z1 = 0;
         boolean onlyWall = true, onlyAbove = true, tall = false, low = false, sign = false, set = false, wet = true, afloat = true;
@@ -263,6 +305,7 @@ final class Finder {
             whole[(i / m.width - z0) * wide + i % m.width - x0] = raw[i] == null ? content[i] : m.isWetCell(i % m.width, i / m.width) && !m.stony[i] ? m.cutout(m.id[i]) : raw[i];
             if (foot && i / m.width == z1) whole[(deep - 1) * wide + i % m.width - x0] = tiles[(deep - 1) * wide + i % m.width - x0] = feet[i + m.width];
         }
+        if (m.inside() && !onlyAbove) for (int z = Math.max(z0, 1); z <= z0 + deep - 1; z++) if (!m.isWall(x0, z) && !m.isWall(x1, z)) unfloor(m, tiles, wide, z - z0, z);
         int wall = 0;
         while (m.isWall(x0, z0 + wall) || m.isWall(x1, z0 + wall)) wall++;
         Thing t = new Thing(wide, deep, tiles, whole);

@@ -177,6 +177,37 @@ public final class GameMap {
             if (blocked[last] && kind[last] != Kind.VOID && black >= 40 && black < 230 && slanted(px, out, true)) kind[last] = Kind.VOID;
         }
     }
+    /**
+     * The leaves of a tall plant hang over the wall, and there the game does not mark the wall as closed, because nobody
+     * gets there anyway. Every cell of the back wall that cannot be reached is wall like the rest of it.
+     */
+    void behind() {
+        if (!inside() || depth < 4) return;
+        boolean[] seen = new boolean[kind.length];
+        ArrayDeque<Integer> todo = new ArrayDeque<>();
+        for (Warp w : warps) if (index(w.x, w.z) >= 0) todo.add(index(w.x, w.z));
+        for (Events.Person p : events.people) if (index(p.x(), p.z()) >= 0) todo.add(index(p.x(), p.z()));
+        while (!todo.isEmpty()) {
+            int i = todo.poll();
+            if (seen[i]) continue;
+            seen[i] = true;
+            for (int k = 0; k < 4; k++) {
+                int j = index(i % width + (k == 0 ? 1 : k == 1 ? -1 : 0), i / width + (k == 2 ? 1 : k == 3 ? -1 : 0));
+                if (j >= 0 && !seen[j] && !blocked[j]) todo.add(j);
+            }
+        }
+        for (int x = 0; x < width; x++) {
+            int i = (wallTop(x) + 1) * width + x;
+            if (seen[i] || blocked[i] || kind[i] == Kind.VOID || thing[i] != null && thing[i].form == Thing.Form.WALL || !isWall(x, wallTop(x))) continue;
+            blocked[i] = true;
+            kind[i] = Kind.SOLID;
+            if (plainWall[1] != null) wallFace[i] = plainWall[1];
+            rise[i] = Math.max(1, rise[i - width]);
+            covered.set(i);
+        }
+    }
+    final java.util.BitSet covered = new java.util.BitSet();
+
     private static boolean slanted(int[] px, int out, boolean below) {
         int[] rows = new int[16];
         for (int p = 0; p < 256; p++) if (Pixels.isBlack(px[p])) rows[p >> 4]++;
@@ -349,7 +380,7 @@ public final class GameMap {
     /** The wall as it looks behind furniture. */
     int[] wallPicture(int x, int z) {
         int i = index(x, z);
-        return thing[i] != null && thing[i].form != Thing.Form.WALL && wallFace[i] != null ? wallFace[i] : picture(id[i]);
+        return wallFace[i] != null && (covered.get(i) || thing[i] != null && thing[i].form != Thing.Form.WALL) ? wallFace[i] : picture(id[i]);
     }
 
     /** The pixels at a cell that belong to some object, or null when there is only floor, wall, nature or a building. */
@@ -800,6 +831,18 @@ public final class GameMap {
         return Pixels.ink(px) >= 14 && Pixels.solid(px) >= 40 && side[2] <= 13 && side[3] <= 13 ? px : null;
     }
 
+    private final Map<Integer, int[]> floorOf = new HashMap<>();
+    /** What the open floor looks like along one row of a room, or null where there is none. */
+    int[] floorOf(int z) {
+        return floorOf.computeIfAbsent(z, r -> {
+            Map<Integer, Integer> count = new java.util.TreeMap<>();
+            for (int x = 0; x < width; x++) if (walkable(x, r) && !isWarpCell(x, r) && Pixels.solid(overhead(id[index(x, r)])) == 0) count.merge(id[index(x, r)], 1, Integer::sum);
+            int best = -1;
+            for (Map.Entry<Integer, Integer> e : count.entrySet()) if (best < 0 || e.getValue() > count.get(best)) best = e.getKey();
+            return best < 0 || count.get(best) < 2 ? new int[0] : picture(best);
+        }).length == 0 ? null : floorOf.get(z);
+    }
+
     /** Something that stands on the floor by itself, as opposed to cliffs, trees, walls and buildings. */
     boolean isLoose(int x, int z) {
         int i = index(x, z);
@@ -869,7 +912,7 @@ public final class GameMap {
         return out;
     }
 
-    int index(int x, int z) { return x >= 0 && z >= 0 && x < width && z < depth ? z * width + x : -1; }
+    public int index(int x, int z) { return x >= 0 && z >= 0 && x < width && z < depth ? z * width + x : -1; }
 
     public boolean inside() { return type == 8 || type == 9; }
     boolean cave() { return type == 4; }

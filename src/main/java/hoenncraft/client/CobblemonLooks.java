@@ -120,24 +120,37 @@ final class CobblemonLooks implements Looks {
     private ArmorStand camera;
     private Vec3 eye, aim;
 
+    private final Arena arena = new Arena();
+    private UUID battleId;
+
     @Override public boolean watching() { return camera != null; }
+    @Override public boolean shows(net.minecraft.world.entity.Entity e) { return camera == null || e instanceof PokemonEntity p && battleId != null && battleId.equals(p.getBattleId()); }
+    @Override public void render(net.neoforged.neoforge.client.event.RenderLevelStageEvent event) { if (camera != null) arena.render(event); }
+    @Override public float veil() { return arena.veil; }
     @Override public void tick() {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer me = mc.player;
-        if (me == null || mc.level == null) { camera = null; return; }
+        arena.veil = Math.max(0, arena.veil - 0.1F);
+        if (me == null || mc.level == null) { camera = null; arena.off(); return; }
         var battle = CobblemonClient.INSTANCE.getBattle();
         PokemonEntity mine = null, foe = null;
+        java.util.List<PokemonEntity> all = new java.util.ArrayList<>();
         if (battle != null && !battle.getMinimised() && mc.level.dimension() == HoennCraft.HOENN && mc.options.getCameraType().isFirstPerson()) {
-            UUID id = battle.getBattleId();
+            UUID id = battleId = battle.getBattleId();
             for (PokemonEntity e : mc.level.getEntitiesOfClass(PokemonEntity.class, me.getBoundingBox().inflate(40))) {
                 if (!id.equals(e.getBattleId())) continue;
+                all.add(e);
                 if (me.getUUID().equals(e.getOwnerUUID())) { if (mine == null) mine = e; } else if (foe == null) foe = e;
             }
         }
         if (battle == null || mine == null && foe == null && camera == null || battle.getMinimised() || mc.level.dimension() != HoennCraft.HOENN) {
             if (camera != null) { if (mc.getCameraEntity() == camera) mc.setCameraEntity(me); camera = null; eye = aim = null; }
+            arena.off();
             return;
         }
+        boolean before = arena.on();
+        arena.tick(mc.level, all);
+        boolean cut = arena.on() && !before;
         // While somebody is switched, the picture stays as it was.
         if (mine != null && foe != null || eye == null) {
             Vec3 near = mine != null ? mine.position() : me.position(), far = foe != null ? foe.position() : near.add(Vec3.directionFromRotation(0, me.getYRot()).scale(4));
@@ -152,11 +165,11 @@ final class CobblemonLooks implements Looks {
                 if (other.distanceTo(chest) > want.distanceTo(chest)) want = other;
             }
             Vec3 look = near.add(0, nearHigh * 0.5, 0).lerp(far.add(0, farHigh * 0.55, 0), 0.72);
-            eye = eye == null ? me.getEyePosition() : eye.lerp(want, 0.18);
-            aim = aim == null ? me.getEyePosition().add(me.getLookAngle().scale(4)) : aim.lerp(look, 0.22);
+            eye = cut ? want : eye == null ? me.getEyePosition() : eye.lerp(want, 0.18);
+            aim = cut ? look : aim == null ? me.getEyePosition().add(me.getLookAngle().scale(4)) : aim.lerp(look, 0.22);
         }
-        boolean fresh = camera == null;
-        if (fresh) camera = new ArmorStand(mc.level, eye.x, eye.y, eye.z);
+        boolean fresh = camera == null || cut;
+        if (camera == null) camera = new ArmorStand(mc.level, eye.x, eye.y, eye.z);
         Vec3 to = aim.subtract(eye);
         float yaw = (float) (Mth.atan2(to.z, to.x) * Mth.RAD_TO_DEG) - 90, pitch = (float) -(Mth.atan2(to.y, to.horizontalDistance()) * Mth.RAD_TO_DEG);
         float oldYaw = fresh ? yaw : camera.getYRot(), oldPitch = fresh ? pitch : camera.getXRot();
@@ -174,7 +187,8 @@ final class CobblemonLooks implements Looks {
         if (mc.getCameraEntity() != camera) mc.setCameraEntity(camera);
     }
     /** Walls push the camera closer. */
-    private static Vec3 place(Minecraft mc, LocalPlayer me, Vec3 from, Vec3 to) {
+    private Vec3 place(Minecraft mc, LocalPlayer me, Vec3 from, Vec3 to) {
+        if (arena.on()) return to;
         HitResult hit = mc.level.clip(new ClipContext(from, to, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, me));
         return hit.getType() == HitResult.Type.MISS ? to : from.lerp(hit.getLocation(), 0.85);
     }

@@ -14,7 +14,12 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
+import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
+import net.neoforged.neoforge.client.event.RenderHandEvent;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import net.neoforged.neoforge.client.event.RenderLivingEvent;
 import net.neoforged.neoforge.client.event.RenderPlayerEvent;
+import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 import net.neoforged.neoforge.common.NeoForge;
 
 /** The player's side of the story: text boxes, fades, and being led by a script. */
@@ -35,6 +40,10 @@ final class StoryClient {
         NeoForge.EVENT_BUS.addListener(StoryClient::input);
         NeoForge.EVENT_BUS.addListener(StoryClient::overlay);
         NeoForge.EVENT_BUS.addListener((RenderPlayerEvent.Pre e) -> { if (Looks.HERE != null && Looks.HERE.watching() && e.getEntity() == Minecraft.getInstance().player) e.setCanceled(true); });
+        NeoForge.EVENT_BUS.addListener((RenderLivingEvent.Pre<?, ?> e) -> { if (Looks.HERE != null && !Looks.HERE.shows(e.getEntity())) e.setCanceled(true); });
+        NeoForge.EVENT_BUS.addListener((RenderHandEvent e) -> { if (Looks.HERE != null && Looks.HERE.watching()) e.setCanceled(true); });
+        NeoForge.EVENT_BUS.addListener((RenderGuiLayerEvent.Pre e) -> { if (Looks.HERE != null && Looks.HERE.watching() && e.getName().equals(VanillaGuiLayers.CROSSHAIR)) e.setCanceled(true); });
+        NeoForge.EVENT_BUS.addListener((RenderLevelStageEvent e) -> { if (Looks.HERE != null) Looks.HERE.render(e); });
         NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut e) -> { frozen = dark = false; shade = 0; left = looking = 0; open = null; });
     }
 
@@ -114,6 +123,7 @@ final class StoryClient {
     }
 
     private static void overlay(RenderGuiEvent.Post event) {
+        float shade = Math.max(StoryClient.shade, Looks.HERE == null ? 0 : Looks.HERE.veil());
         if (shade <= 0) return;
         GuiGraphics g = event.getGuiGraphics();
         g.fill(0, 0, g.guiWidth(), g.guiHeight(), (int) (shade * 255) << 24);

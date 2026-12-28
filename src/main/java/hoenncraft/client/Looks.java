@@ -43,4 +43,10 @@ interface Looks {
     void hush();
     /** Is the camera away from the player? Then their own back would only be in the picture. */
     boolean watching();
+    /** While the camera is away, only those who fight are in the picture. */
+    boolean shows(net.minecraft.world.entity.Entity e);
+    /** Draws the place of the battle. */
+    void render(net.neoforged.neoforge.client.event.RenderLevelStageEvent event);
+    /** How dark the screen still is after the change from the world to a battle or back, from 0 to 1. */
+    float veil();
 }

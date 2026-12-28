@@ -42,7 +42,7 @@ final class ActorRenderer extends EntityRenderer<Actor> {
     }
 
     @Override public void render(Actor actor, float yaw, float partial, PoseStack pose, MultiBufferSource buffers, int light) {
-        if (actor.hidden()) return;
+        if (actor.hidden() || Looks.HERE != null && Looks.HERE.watching()) return;
         int id = actor.figure();
         Integer pokemon = Looks.POKEMON.get(id);
         if (pokemon != null && Looks.HERE != null) {

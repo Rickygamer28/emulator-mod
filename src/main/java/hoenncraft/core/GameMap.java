@@ -396,7 +396,7 @@ public final class GameMap {
     int[] content(int x, int z) {
         int i = index(x, z);
         if (house[i] != null || kind[i] == Kind.VOID || kind[i] == Kind.WATER) return null;
-        if (outdoors && blocked[i] && (flower(id[i]) != null || Pixels.meadow(picture(id[i])) >= 226)) return null;
+        if (outdoors && blocked[i] && (flower(id[i]) != null || Pixels.meadow(picture(id[i])) >= 226 || rules.isGround(tileName(id[i])))) return null;
         if (isWall(x, z)) {
             int[] wall = plainWall[wallRow(x, z)];
             if (wall == null || wallTop(x) > 0 && z < 4) return null;
@@ -1752,7 +1752,7 @@ public final class GameMap {
         });
     }
     private boolean isWetRock(int i) {
-        if (!inside() && blocked[i] && kind[i] == Kind.SOLID && (rules.isThing(tileName(id[i])) || flower(id[i]) != null)) return false;
+        if (!inside() && blocked[i] && kind[i] == Kind.SOLID && (rules.isThing(tileName(id[i])) || rules.isGround(tileName(id[i])) || flower(id[i]) != null)) return false;
         return blocked[i] && house[i] == null && (kind[i] == Kind.ROCK || kind[i] == Kind.SOLID) && (isWetTile(id[i]) || isDusty(id[i]));
     }
     private final Map<Integer, Boolean> dusty = new HashMap<>();

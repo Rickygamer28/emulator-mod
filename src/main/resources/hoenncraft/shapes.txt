@@ -304,3 +304,10 @@ ERU0V tree
 RZXDN tree
 ZAU01 tree
 N6WAM tree
+# The earth where berries grow is level with the grass
+6QY6M ground
+9YDDU ground
+BJ07B ground
+CWKJ7 ground
+I63VO ground
+ODS88 ground

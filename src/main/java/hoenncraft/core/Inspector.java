@@ -42,6 +42,7 @@ final class Inspector {
         things();
         scenery();
         houses();
+        black();
         doors();
         people();
         if (world.book.habitat(m.group, m.num) instanceof Book.Habitat h) habitat(h);
@@ -319,6 +320,23 @@ final class Inspector {
             }
             int front = i + m.width;
             if (front < m.kind.length && m.isWarpCell(i % m.width, i / m.width) && m.walkable(i % m.width, i / m.width) && m.house[front] == null && h.floor != m.height[front]) issue("building not level with its door", at(i));
+        }
+    }
+
+    /** Trees and buildings with black where the game's picture has none. */
+    private void black() {
+        for (int i = 0; i < m.kind.length; i++) {
+            if (m.house[i] == null && m.kind[i] != GameMap.Kind.TREE) continue;
+            if (Pixels.black(m.picture(m.id[i])) > 12) continue;
+            String[] c = column(i % m.width * 2, i / m.width * 2);
+            int most = 0;
+            for (String b : c) {
+                if (b == null || !b.startsWith("hoenncraft:building_") && !b.startsWith("hoenncraft:object_")) continue;
+                int open = b.indexOf('['), line = b.lastIndexOf('_', open), n = Integer.parseInt(b.substring(line + 1, open)) * Art.PER_BLOCK + Integer.parseInt(b.substring(b.indexOf('=') + 1, b.length() - 1));
+                List<Piece> all = world.art.pieces(b.startsWith("hoenncraft:building_") ? Art.Family.BUILDING : Art.Family.OBJECT);
+                if (n < all.size()) for (int[] t : all.get(n).textures()) most = Math.max(most, Pixels.black(t));
+            }
+            if (most > 60) issue(m.house[i] != null ? "black patch on a building" : "black patch on a tree", at(i));
         }
     }
 

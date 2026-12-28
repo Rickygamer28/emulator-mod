@@ -748,8 +748,7 @@ public final class Adventure implements Stage {
             int x = me.x() + random.nextInt(25) - 12, z = me.z() + random.nextInt(25) - 12;
             int at = me.map().index(x, z);
             if (Math.abs(x - me.x()) + Math.abs(z - me.z()) < 4 || at < 0 || !near.get(at)) continue;
-            int what = me.map().behaviour(x, z);
-            boolean land = me.map().walkable(x, z) && (what == 2 || what == 3 || what == 6 || what == 8 || what == 9 || what == 11 || what == 36), sea = me.map().isOpenWater(x, z);
+            boolean land = me.map().wildLand(x, z), sea = me.map().wildSea(x, z);
             List<Book.Wild> list = land ? h.land() : sea ? h.water() : List.of();
             if (list.isEmpty()) continue;
             Book.Wild w = pick(list);
@@ -787,7 +786,7 @@ public final class Adventure implements Stage {
     private boolean belongs(Roamer r) {
         World.Cell c = world.cell(r.body.getBlockX(), r.body.getBlockZ());
         if (c == null || c.map() != r.map || c.map().isWarpCell(c.x(), c.z())) return false;
-        if (r.sea != c.map().isOpenWater(c.x(), c.z()) || !r.sea && !c.map().walkable(c.x(), c.z())) return false;
+        if (r.sea ? !c.map().swims(c.x(), c.z()) : c.map().isOpenWater(c.x(), c.z()) || !c.map().walkable(c.x(), c.z())) return false;
         double up = r.body.getY() - World.groundHeight(c.map(), c.x(), c.z());
         return up > (r.sea ? -12 : -1) && up < 4.5;
     }

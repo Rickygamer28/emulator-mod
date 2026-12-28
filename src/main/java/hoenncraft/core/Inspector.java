@@ -105,7 +105,7 @@ final class Inspector {
             if (daylight[at]) continue;
             int cx = Math.floorDiv(x - EDGE, 2), cz = Math.floorDiv(z - EDGE, 2);
             if (x == 0 || z == 0 || x == wide - 1 || z == deep - 1 || y <= low || y >= high || empty(columns[at])) {
-                if (told.add(cx + "," + cz)) issue("hole in a wall or ceiling", at(cx, cz));
+                if (told.size() < 3 && told.add(cx + "," + cz)) issue("hole in a wall or ceiling", at(cx, cz));
                 continue;
             }
             for (int k = 0; k < 6; k++) {
@@ -122,7 +122,7 @@ final class Inspector {
     private void dark() {
         if (!m.inside() && !m.cave()) return;
         for (int i = 0; i < m.kind.length; i++) {
-            if (!World.passable(m, i)) continue;
+            if (!World.passable(m, i) || m.blocked[i]) continue;
             boolean lit = false;
             int x = i % m.width * 2, z = i / m.width * 2;
             for (int dz = -8; dz <= 8 && !lit; dz += 2) for (int dx = -8; dx <= 8 && !lit; dx += 2) {
@@ -356,7 +356,9 @@ final class Inspector {
             World.Cell c = world.cell((int) Math.floor(to.x()), (int) Math.floor(to.z()));
             if (c == null || !World.passable(c.map(), c.map().index(c.x(), c.z())) && !c.map().isWarpCell(c.x(), c.z())) { issue("door that ends outside a map", at(i)); continue; }
             GameMap there = world.map(w.group(), w.map());
-            if (works && there != null && w.warpId() < there.warps.length && (Math.abs(there.warps[w.warpId()].x() - c.x()) > 1 || Math.abs(there.warps[w.warpId()].z() - c.z()) > 1)) issue("door that ends far from the other door", at(i));
+            // A way in that is closed until later in the story lets you out beside it.
+            int far = there != null && w.warpId() < there.warps.length && !there.walkable(there.warps[w.warpId()].x(), there.warps[w.warpId()].z()) ? 4 : 1;
+            if (works && there != null && w.warpId() < there.warps.length && (Math.abs(there.warps[w.warpId()].x() - c.x()) > far || Math.abs(there.warps[w.warpId()].z() - c.z()) > far)) issue("door that ends far from the other door", at(i));
             for (int q = 0; q < 4; q++) {
                 String[] b = world.column((int) Math.floor(to.x()) - (q & 1), (int) Math.floor(to.z()) - (q >> 1));
                 int y = (int) Math.floor(to.y() + 0.01);
@@ -369,8 +371,8 @@ final class Inspector {
     private void people() {
         for (Events.Person p : m.events.people) {
             int i = m.index(p.x(), p.z());
-            // Berry plants and the small trees you cut have a place of their own.
-            if (i < 0 || p.figure() == 60 || World.passable(m, i)) continue;
+            // Berry plants and the small trees you cut have a place of their own; figures from 240 on are only set by the story.
+            if (i < 0 || p.figure() == 60 || p.figure() >= 240 || World.passable(m, i)) continue;
             int filled = 0;
             double y = world.spot(m, p.x(), p.z()).y();
             for (int q = 0; q < 4; q++) {
@@ -384,9 +386,8 @@ final class Inspector {
     private void habitat(Book.Habitat h) {
         int land = 0, sea = 0;
         for (int i = 0; i < m.kind.length; i++) {
-            int b = m.behaviour[i];
-            if (m.isOpenWater(i % m.width, i / m.width)) sea++;
-            else if (m.walkable(i % m.width, i / m.width) && (b == 2 || b == 3 || b == 6 || b == 8 || b == 9 || b == 11 || b == 36)) land++;
+            if (m.wildSea(i % m.width, i / m.width)) sea++;
+            else if (m.wildLand(i % m.width, i / m.width)) land++;
         }
         if (!h.land().isEmpty() && land == 0) issue("wild Pokemon without a place to live", m.group + "." + m.num + " land");
         if (!h.water().isEmpty() && sea == 0) issue("wild Pokemon without a place to live", m.group + "." + m.num + " water");

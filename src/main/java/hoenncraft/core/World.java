@@ -702,11 +702,14 @@ public final class World {
         for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) if (at(x + dx, z + dz) instanceof GameMap m && m.cave()) return m;
         return null;
     }
+    /** Where the ceiling of a cave begins above a block. */
+    private static int ceiling(GameMap m, int bx, int bz) {
+        return Math.min(HEIGHT - 4, GROUND + m.roof((bx >> 1) - m.worldX, (bz >> 1) - m.worldZ) + Math.round(Land.noise(bx, bz, 9) * 3) + (Land.hash(bx, bz) & 1));
+    }
     /** Rock all around and overhead, uneven like in a real cave. The walls grow up to the ceiling. */
     private void cave(String[] c, GameMap m, int x, int z, int sx, int sz) {
         int[] px = m.cavePicture();
-        int bx = m.worldX * 2 + x * 2 + sx, bz = m.worldZ * 2 + z * 2 + sz, roof = GROUND + m.roof(x, z) + Math.round(Land.noise(bx, bz, 9) * 3) + (Land.hash(bx, bz) & 1);
-        roof = Math.min(HEIGHT - 4, roof);
+        int bx = m.worldX * 2 + x * 2 + sx, bz = m.worldZ * 2 + z * 2 + sz, roof = ceiling(m, bx, bz);
         int i = m.index(x, z), top = 0;
         boolean open = i >= 0 && m.airy(x, z);
         if (i < 0 || m.kind[i] == GameMap.Kind.VOID) {
@@ -723,7 +726,11 @@ public final class World {
             // Now and then a stone hangs down.
             int hang = (Land.hash(bz + 5, bx) & 63) == 0 ? 2 : (Land.hash(bz + 5, bx) & 31) == 1 ? 1 : 0;
             for (int y = roof - Math.min(hang, Math.max(0, roof - floor - 5)); y < roof; y++) if (c[y] == null) c[y] = caveRock(m, px, y, sx, sz);
-        } else for (int y = top + 1; y < roof; y++) if (c[y] == null || c[y].equals("barrier")) c[y] = caveRock(m, px, y, sx, sz);
+        } else for (int y = GROUND + 1; y < roof; y++) if (c[y] == null && y > top || "barrier".equals(c[y])) c[y] = caveRock(m, px, y, sx, sz);
+        // Next to a higher part of the cave, rock closes the step in the ceiling.
+        int above = roof;
+        for (int q = 0; q < 9; q++) above = Math.max(above, ceiling(m, bx + q % 3 - 1, bz + q / 3 - 1));
+        for (int y = roof + 3; y <= Math.min(HEIGHT - 2, above + 2); y++) c[y] = caveRock(m, px, y, sx, sz);
         c[roof] = caveRock(m, px, roof, sx, sz);
         c[roof + 1] = caveRock(m, px, roof + 1, sx, sz);
         c[roof + 2] = caveRock(m, px, roof + 2, sx, sz);
@@ -1054,7 +1061,14 @@ public final class World {
     /** Where to stand after arriving at a cell: in front of a door, or on the cell itself. */
     private Spot arrive(GameMap m, int x, int z) {
         if (m.isDoor(x, z) && m.walkable(x, z + 1)) z++;
-        return m.walkable(x, z) ? stand(m, x, z) : centre(m);
+        if (m.walkable(x, z)) return stand(m, x, z);
+        // A way in that is still closed on this side: next to it, best in front of it.
+        int bx = -1, bz = 0, best = 36;
+        for (int dz = -5; dz <= 5; dz++) for (int dx = -5; dx <= 5; dx++) {
+            int far = (dx * dx + dz * dz) * 2 - (dz > 0 ? 1 : 0);
+            if (far < best && m.walkable(x + dx, z + dz) && !m.isWarpCell(x + dx, z + dz)) { best = far; bx = x + dx; bz = z + dz; }
+        }
+        return bx < 0 ? centre(m) : stand(m, bx, bz);
     }
 
     private Spot stand(GameMap m, int x, int z) {

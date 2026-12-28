@@ -540,7 +540,9 @@ public final class SelfTest {
                     int far = p.behaviour(nx, nz) == 128 ? m.index(nx + WAYS[k][0], nz + WAYS[k][1]) : j;
                     Events.Person who = p.standing(far);
                     if (who != null) {
-                        for (int answer = 0; answer < 3; answer++) {
+                        for (int k3 = 0; k3 < 3; k3++) {
+                            // Another answer comes first in every round, or a boat would always sail to the same place.
+                            int answer = (k3 + round) % 3;
                             Object key = "p" + who.id() + " " + answer;
                             if (!tried.add(key)) continue;
                             String before = p.essence();

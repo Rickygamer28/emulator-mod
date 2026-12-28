@@ -322,6 +322,7 @@ final class Building extends Thing {
             }
         }
         clear();
+        windows();
         gates();
         tops();
         fronts(rises);
@@ -482,6 +483,34 @@ final class Building extends Thing {
         }
         strip = new int[rows * 8];
         for (int y = 0; y < rows; y++) for (int x = 0; x < 8; x++) strip[y * 8 + x] = px[(top + y) * w + best * 8 + x];
+        // Half a window or half a door is no wall: then the cleanest single column of the front stands for all of it.
+        int cut = 0;
+        for (int y = 0; y < rows; y++) {
+            int dark = 0, glass = 0;
+            for (int x = 0; x < 8; x++) { if (Pixels.isInk(strip[y * 8 + x])) dark++; if (isGlass(strip[y * 8 + x])) glass++; }
+            if (glass > 0 || dark > 0 && dark < 8) cut++;
+        }
+        if (cut > 3) {
+            int clean = -1;
+            double most = -1e9, share = 0;
+            double[] shares = new double[w];
+            for (int x = 0; x < w; x++) {
+                for (int y = 0; y < rows; y++) shares[x] += common.get(y).getOrDefault(px[(top + y) * w + x], 0) / (double) (w * rows);
+                share = Math.max(share, shares[x]);
+            }
+            for (int x = 0; x < w; x++) {
+                double sum = 0, bright = 0;
+                for (int y = 0; y < rows; y++) {
+                    int c = px[(top + y) * w + x], before = y == 0 ? c : px[(top + y - 1) * w + x];
+                    sum += c == 0 ? -5 : 1.8 * common.get(y).get(c) / w - (isGlass(c) ? 0.8 : 0) - (Pixels.isInk(c) && y > 3 && y < rows - 3 ? 1.5 : 0) - (c != before && y > 3 && y < rows - 3 ? 0.4 : 0);
+                    bright += light(c) / (double) rows;
+                }
+                if (bright < usual * 0.85 || shares[x] < share * 0.5) sum -= rows;
+                if (sum > most) { most = sum; clean = x; }
+            }
+            for (int y = 0; y < rows; y++) Arrays.fill(strip, y * 8, y * 8 + 8, px[(top + y) * w + clean]);
+        }
+        window(top, rows);
         // Above the front, on gables, the plainest eight rows of it repeat.
         band = Math.max(0, rows / 2 - 4);
         double least = 1e9;
@@ -516,8 +545,100 @@ final class Building extends Thing {
             roof = Pixels.flat((int) (sum[0] * 8 / n) << 16 | (int) (sum[1] * 8 / n) << 8 | (int) (sum[2] * 8 / n));
         }
     }
+    private static boolean isGlass(int c) { return (c & 255) > (c >> 16 & 255) + 60; }
+
+    /** A whole window of the front, sixteen wide and as high as the wall, or null; and its highest row above the ground. */
+    private int[] window;
+    private int windowTop;
+    private boolean[] westGlass, eastGlass, northGlass;
+
+    /** Looks for a window that is complete, with wall below it, and for the places around the building where it can go too. */
+    private void window(int top, int rows) {
+        window = null;
+        java.util.Set<Integer> wall = new java.util.HashSet<>(List.of(0));
+        for (int c : strip) if (!Pixels.isInk(c)) wall.add(c);
+        int[] best = null;
+        // Where a window touches the door frame, only the edges of its tiles keep them apart.
+        for (int within = 0; within < 2 && best == null; within++) {
+        boolean[] seen = new boolean[rows * w];
+        for (int at = 0; at < rows * w; at++) {
+            if (seen[at] || wall.contains(px[top * w + at])) continue;
+            int x0 = at % w, x1 = x0, y0 = at / w, y1 = y0, blue = 0, red = 0, n = 0;
+            java.util.ArrayDeque<Integer> todo = new java.util.ArrayDeque<>(List.of(at));
+            seen[at] = true;
+            while (!todo.isEmpty()) {
+                int p = todo.poll(), x = p % w, y = p / w, c = px[top * w + p];
+                n++;
+                if ((c & 255) > (c >> 16 & 255) + 8 && !Pixels.isInk(c)) blue++;
+                if ((c >> 16 & 255) > (c >> 8 & 255) + 100 && (c >> 16 & 255) > (c & 255) + 100) red++;
+                x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+                for (int b = Math.max(0, y - 1); b <= Math.min(rows - 1, y + 1); b++) for (int a = Math.max(0, x - 1); a <= Math.min(w - 1, x + 1); a++)
+                    if (!seen[b * w + a] && (within == 0 || a >> 4 == x >> 4) && !wall.contains(px[(top + b) * w + a])) { seen[b * w + a] = true; todo.add(b * w + a); }
+            }
+            int across = x1 - x0 + 1, high = y1 - y0 + 1;
+            if (across < 8 || across > 16 || high < 8 || high > 22 || y0 < 1 || y1 > rows - 6 || n < across * high * 0.7 || blue < n * 0.25 || red > n * 0.08) continue;
+            if (best == null || across * high > (best[1] - best[0] + 1) * (best[3] - best[2] + 1)) best = new int[] {x0, x1, y0, y1};
+        }
+        }
+        if (best == null) return;
+        window = new int[rows * 16];
+        for (int y = 0; y < rows; y++) for (int x = 0; x < 16; x++) window[y * 16 + x] = strip[y * 8 + (x & 7)];
+        int from = (16 - (best[1] - best[0] + 1)) / 2;
+        for (int y = best[2]; y <= best[3]; y++) for (int x = best[0]; x <= best[1]; x++) if (px[(top + y) * w + x] != 0) window[y * 16 + from + x - best[0]] = px[(top + y) * w + x];
+        windowTop = rows - best[2];
+    }
+    /** The places around the building where a window can go. */
+    private void windows() {
+        westGlass = new boolean[h / 16];
+        eastGlass = new boolean[h / 16];
+        northGlass = new boolean[wide];
+        for (int k = 0; window != null && k < 3; k++) {
+            int cells = k == 2 ? wide : h / 16;
+            boolean[] fits = new boolean[cells];
+            int first = cells, last = -1;
+            for (int c = 0; c < cells; c++) {
+                int edge = -1;
+                fits[c] = true;
+                for (int q = 0; q < 16; q++) {
+                    int e = outermost(k, c * 16 + q);
+                    if (e >= 0) { first = Math.min(first, c); last = c; }
+                    int tall = e < 0 ? 0 : k == 2 ? height[e * w + c * 16 + q] : height[(c * 16 + q) * w + e];
+                    if (e < 0 || q > 0 && e != edge || tall < windowTop + 1) fits[c] = false;
+                    edge = e;
+                }
+            }
+            int n = last - first + 1;
+            for (int c = first; c <= last; c++) {
+                int near = Math.min(c - first, last - c);
+                (k == 0 ? westGlass : k == 1 ? eastGlass : northGlass)[c] = fits[c] && near > 0 && (n <= 4 || near % 2 == 1);
+            }
+        }
+    }
+    /** The outermost part of the building seen from the west (0), the east (1) or the north (2), or -1. */
+    private int outermost(int side, int at) {
+        if (side == 2) { for (int z = 0; z < h; z++) if (height[z * w + at] > 0) return z; }
+        else for (int x = 0; x < w; x++) { int a = side == 0 ? x : w - 1 - x; if (height[at * w + a] > 0) return a; }
+        return -1;
+    }
+    private boolean glazed(String face, int x0, int x1, int z0, int cx, int cz) {
+        if (window == null) return false;
+        return switch (face) {
+            case "north" -> northGlass[cx] && outermost(2, x0) == z0;
+            case "west" -> westGlass[cz] && outermost(0, z0) == x0;
+            case "east" -> eastGlass[cz] && outermost(1, z0) == x1 - 1;
+            default -> false;
+        };
+    }
+
     /** Sixteen rows of side wall, counted in steps of sixteen from the ground. */
-    private int[] layer(int level) {
+    private int[] layer(int level) { return layer(level, false); }
+    private int[] layer(int level, boolean glazed) {
+        if (glazed) {
+            int rows = strip.length / 8;
+            int[] out = layer(level).clone();
+            for (int v = 0; v < 16; v++) { int y = rows - 1 - (level * 16 + 15 - v); if (y >= 1) System.arraycopy(window, y * 16, out, v * 16, 16); }
+            return Pixels.fill(out);
+        }
         return layers.computeIfAbsent(level, l -> {
             int rows = strip.length / 8;
             int[] out = new int[256];
@@ -636,6 +757,6 @@ final class Building extends Thing {
         boolean along = x1 > x0;
         int a = along ? x0 : z0, b = along ? x1 : z1, v1 = 16 - (y0 & 15);
         int cx = (face.equals("east") ? x1 - 1 : x0) >> 4, cz = (face.equals("south") ? z1 - 1 : z0) >> 4;
-        emit(face, x0, x1, y0, y1, z0, z1, cx, cz, y0 >> 4, new int[] {a & 15, v1 - (y1 - y0), (b - 1 & 15) + 1, v1}, texture == null ? layer(y0 >> 4) : texture);
+        emit(face, x0, x1, y0, y1, z0, z1, cx, cz, y0 >> 4, new int[] {a & 15, v1 - (y1 - y0), (b - 1 & 15) + 1, v1}, texture == null ? layer(y0 >> 4, glazed(face, x0, x1, z0, cx, cz)) : texture);
     }
 }

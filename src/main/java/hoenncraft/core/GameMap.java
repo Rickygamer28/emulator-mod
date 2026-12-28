@@ -67,7 +67,12 @@ public final class GameMap {
         this.rules = rules;
         this.group = group;
         this.num = num;
-        this.type = rom.u8(header + 0x17);
+        // The game counts the rooms of the wrecked ship and of the old power plant as caves.
+        int type = rom.u8(header + 0x17);
+        boolean built = type == 4 && group == 24 && (num == 53 || num >= 55 && num <= 66);
+        // And three islands as rooms, though they lie under the open sky.
+        boolean isle = type == 8 && group == 26 && (num >= 56 && num <= 58 || num == 66);
+        this.type = built ? 8 : isle ? 3 : type;
         layout = rom.ptr(header);
         width = rom.s32(layout);
         depth = rom.s32(layout + 4);
@@ -111,7 +116,7 @@ public final class GameMap {
             behaviour[i] = tiles.behaviour(primary, secondary, id);
             colour[i] = tiles.colour(primary, secondary, id);
             kind[i] = classify(behaviour[i], colour[i], blocked[i]);
-            if (inside() && blocked[i] && Pixels.black(picture(id)) >= 250) kind[i] = Kind.VOID; // outside of the room
+            if (inside() && blocked[i] && (Pixels.black(picture(id)) >= 250 || built && Pixels.colours(picture(id)) == 1)) kind[i] = Kind.VOID; // outside of the room
         }
         for (int i = 0; i < 4; i++) {
             int id = rom.u16(border + i * 2) & 0x3FF;
@@ -983,10 +988,16 @@ public final class GameMap {
     }
     /** The height of a cave's ceiling above the ground, in blocks: over the highest floor nearby, and lower at the sides. */
     int roof(int x, int z) {
+        int at = x < -4 || z < -4 || x >= width + 4 || z >= depth + 4 ? -1 : (z + 4) * (width + 8) + x + 4;
+        if (roofs == null) roofs = new byte[(width + 8) * (depth + 8)];
+        if (at >= 0 && roofs[at] != 0) return roofs[at];
         int most = 0, open = 0;
         for (int dz = -3; dz <= 3; dz++) for (int dx = -3; dx <= 3; dx++) if (airy(x + dx, z + dz)) { most = Math.max(most, height[index(x + dx, z + dz)]); open++; }
-        return most + 6 + Math.min(4, open / 9);
+        int r = most + 6 + Math.min(4, open / 9);
+        if (at >= 0) roofs[at] = (byte) r;
+        return r;
     }
+    private byte[] roofs;
     private int[] cavePicture;
     /** The rock of this cave: its most common piece of wall. */
     int[] cavePicture() {
@@ -1031,6 +1042,18 @@ public final class GameMap {
     /** The map below or above this one, or null. */
     public Link under() { for (Link l : links) if (l.direction() == (underwater() ? 6 : 5)) return l; return null; }
     public boolean isOpenWater(int x, int z) { int i = index(x, z); return i >= 0 && !blocked[i] && (Behaviour.isWater(behaviour[i]) || shadow[i]); }
+    /** Grass, sand and caves where wild Pokemon of the land live. */
+    public boolean wildLand(int x, int z) {
+        int b = behaviour(x, z);
+        return !underwater() && walkable(x, z) && (b == 2 || b == 3 || b == 6 || b == 8 || b == 9 || b == 11 || b == 36);
+    }
+    /** Open water, and seaweed at the bottom of the sea. */
+    public boolean wildSea(int x, int z) {
+        int b = behaviour(x, z);
+        return underwater() ? walkable(x, z) && (b == 34 || b == 42) : isOpenWater(x, z);
+    }
+    /** Where a Pokemon of the water can go. */
+    public boolean swims(int x, int z) { return underwater() ? walkable(x, z) : isOpenWater(x, z); }
     public int key() { return group << 8 | num; }
     public boolean isWarpCell(int x, int z) {
         int i = index(x, z);

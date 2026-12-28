@@ -41,6 +41,28 @@ public final class Rules {
         try { return rule.length > 2 ? Integer.parseInt(rule[2]) : otherwise; } catch (NumberFormatException e) { return otherwise; }
     }
 
+    /** A rock in the middle of a picture of the sea: the waves around it stay water. */
+    private static void reef(Thing t) {
+        int x0 = t.w / 4, x1 = t.w - x0, z0 = t.h / 4, z1 = t.h - z0;
+        boolean[] sea = new boolean[t.w * t.h];
+        java.util.ArrayDeque<Integer> todo = new java.util.ArrayDeque<>();
+        for (int i = 0; i < sea.length; i++) {
+            int x = i % t.w, y = i / t.w;
+            if (x < x0 || x >= x1 || y < z0 || y >= z1) { sea[i] = true; todo.add(i); }
+        }
+        while (!todo.isEmpty()) {
+            int i = todo.poll();
+            for (int j : new int[] {i % t.w > 0 ? i - 1 : i, i % t.w < t.w - 1 ? i + 1 : i, Math.max(i - t.w, i % t.w), i + t.w < sea.length ? i + t.w : i})
+                if (!sea[j] && (Pixels.isWet(t.px[j]) || Thing.light(t.px[j]) > 225)) { sea[j] = true; todo.add(j); }
+        }
+        for (int k = 0; k < t.tiles.length; k++) if (t.tiles[k] != null) t.tiles[k] = t.tiles[k].clone();
+        for (int i = 0; i < sea.length; i++) if (sea[i]) {
+            t.px[i] = 0;
+            int[] tile = t.tiles[i / t.w / 16 * t.wide + i % t.w / 16];
+            if (tile != null) tile[(i / t.w & 15) * 16 + (i % t.w & 15)] = 0;
+        }
+    }
+
     void apply(Thing t) {
         String[] r = rules.get(t.name);
         // Walls come in many lengths and corners, and are recognised by one tile at their foot, as are boats.
@@ -54,6 +76,7 @@ public final class Rules {
             case "flat" -> t.form = Thing.Form.FLAT;
             case "wall" -> t.form = Thing.Form.WALL;
             case "round" -> t.form = Thing.Form.ROUND;
+            case "reef" -> { t.form = Thing.Form.ROUND; reef(t); }
             case "thin" -> t.form = Thing.Form.THIN;
             case "stand" -> t.form = Thing.Form.STAND;
             case "arch" -> { t.form = Thing.Form.BOX; t.arch = true; t.measure(0, true, false); }

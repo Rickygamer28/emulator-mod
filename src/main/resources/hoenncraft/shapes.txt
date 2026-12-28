@@ -134,12 +134,13 @@ VGAOL box 40
 1NH7R box 40
 # Rocks in the sea and other round things
 NG1JZ round
+Q6PXB round
 OIO9X round
 YASHG round
 5M9MK round
 MQ5ZH round
-WCA7V flat
-6PL1P flat
+WCA7V reef
+6PL1P reef
 FEANW round
 1E17Y round
 CF1VI round

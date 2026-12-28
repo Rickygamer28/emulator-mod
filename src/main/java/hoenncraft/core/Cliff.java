@@ -66,6 +66,8 @@ final class Cliff {
     /** Not grass, not water and no ink. */
     static boolean earthy(int c) {
         int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+        // Lava lies level.
+        if (r > 170 && g < 90) return false;
         return c != 0 && r >= b - 6 && g <= r + 8 && !Pixels.isInk(c);
     }
 

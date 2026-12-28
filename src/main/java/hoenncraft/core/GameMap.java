@@ -1833,6 +1833,15 @@ public final class GameMap {
     }
     private final Map<Integer, int[]> stones = new ConcurrentHashMap<>();
     /** A piece of rock, with the stone carried on where the picture shows water beside it. */
+    private final Map<Integer, Boolean> hot = new ConcurrentHashMap<>();
+    /** A piece of a lake of lava. */
+    boolean isLava(int i) {
+        return i >= 0 && blocked[i] && house[i] == null && hot.computeIfAbsent(id[i], t -> {
+            int n = 0;
+            for (int c : picture(t)) if ((c >> 16 & 255) > 170 && (c >> 8 & 255) < 90 && (c & 255) < 60) n++;
+            return n >= 160;
+        });
+    }
     private Set<Integer> stoneTiles;
     /** Is this tile used for rock on this map, rather than for ground to walk on? */
     synchronized boolean isStone(int metatile) {

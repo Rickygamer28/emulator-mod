@@ -34,7 +34,7 @@ final class Land {
             if (!holds(m.worldX + i % m.width, m.worldZ + i / m.width)) continue;
             int at = (m.worldZ - z0 + i / m.width) * w + m.worldX - x0 + i % m.width;
             map[at] = 0;
-            type[at] = switch (m.kind[i]) {
+            type[at] = m.isLava(i) ? KEPT : switch (m.kind[i]) {
                 case TREE -> TREE;
                 case ROCK -> ROCK;
                 case WATER -> SEA;
@@ -139,7 +139,7 @@ final class Land {
             for (int k = 0; k < 2; k++) {
                 int j = m.index(mx + (k == 0 ? 1 : 0), mz + k), to = k == 0 ? at + 1 : at + w;
                 if (j < 0) continue;
-                if (m.thing[i] != null && m.thing[i] == m.thing[j] && !(m.kind[i] == GameMap.Kind.SOLID && Cliff.spans(m.thing[i]) && m.cliff().look(i) != null) || m.house[i] != null && m.house[i] == m.house[j]) join(at, to);
+                if (m.thing[i] != null && m.thing[i] == m.thing[j] && !(m.kind[i] == GameMap.Kind.SOLID && Cliff.spans(m.thing[i]) && m.cliff().look(i) != null) || m.house[i] != null && m.house[i] == m.house[j] || m.isLava(i) && m.isLava(j)) join(at, to);
                 // What the game already drew higher keeps its own shape.
                 if (m.height[i] != m.height[j]) level[at] = level[to] = true;
             }

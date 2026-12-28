@@ -575,7 +575,8 @@ public final class World {
                 tree(c, m, x, z, sx, sz, top);
             }
             case ROCK, SOLID, SIGN -> {
-                if (m.index(lx, lz) >= 0 && m.thing[m.index(lx, lz)] == null && land(x, z) instanceof Land l && l.mountain(x, z)) terrace(c, m, l, lx, lz, sx, sz, top);
+                if (!m.inside() && !m.cave() && m.isLava(m.index(lx, lz))) c[top] = ground(m, id, sx, sz);
+                else if (m.index(lx, lz) >= 0 && m.thing[m.index(lx, lz)] == null && land(x, z) instanceof Land l && l.mountain(x, z)) terrace(c, m, l, lx, lz, sx, sz, top);
                 else if (rise == 0) cliffEdge(c, m, lx, lz, sx, sz, top, id);
                 else if (m.isWall(lx, lz) && m.niche[m.index(lx, lz)]) {
                     c[top] = ground(m, m.plain(), sx, sz);
@@ -919,18 +920,30 @@ public final class World {
         }
         for (int y = top; y < top + rise; y++) if (c[y] == null) c[y] = "dirt";
         c[top + rise] = ground(m, soil, sx, sz);
-        if (sx == 0 && sz == 0 && !art.closed()) for (int k = 0; k < 3; k++) treePart(k, whole, rightSide, front, place(leftX, trunk), place(rightX, trunk), place(leftX, crown), place(rightX, crown));
+        // Half a tree has its own picture to go by, where the other half is no tree.
+        Place a = part(leftX, trunk, here), b = part(rightX, trunk, here), d = part(leftX, crown, here), e = part(rightX, crown, here);
+        if (sx == 0 && sz == 0 && !art.closed()) for (int k = 0; k < 3; k++) treePart(k, whole, rightSide, front, a, b, d, e);
         if (sx == 0 && sz == 0) for (int k = 0; k < 2 + extra; k++)
-            c[top + rise + 1 + k * 2] = treePart(k == 0 ? 0 : k == 1 + extra ? 1 : 2, whole, rightSide, front, place(leftX, trunk), place(rightX, trunk), place(leftX, crown), place(rightX, crown));
+            c[top + rise + 1 + k * 2] = treePart(k == 0 ? 0 : k == 1 + extra ? 1 : 2, whole, rightSide, front, a, b, d, e);
         barrier(c, top + rise + 1, top + rise + 4);
     }
 
+    /** No holes: what is empty in one picture comes from another, or takes its most common colour. */
+    private static int[] opaque(int[] px, int[] other) {
+        int[] out = px.clone();
+        Map<Integer, Integer> n = new java.util.TreeMap<>();
+        for (int c : other) if (c != 0) n.merge(c, 1, Integer::sum);
+        int most = n.isEmpty() ? 0xFF3A6B2A : n.entrySet().stream().max(Map.Entry.comparingByValue()).get().getKey();
+        for (int i = 0; i < 256; i++) if (out[i] == 0) out[i] = other[i] != 0 ? other[i] : most;
+        return out;
+    }
     private static int[] between(int[] up, int[] low) {
         int[] px = new int[256];
         System.arraycopy(up, 128, px, 0, 128);
         System.arraycopy(low, 0, px, 128, 128);
         return Pixels.fill(px);
     }
+    private Place part(int x, int z, Place own) { Place p = place(x, z); return p.tree() ? p : own; }
     private record TreePart(int part, boolean whole, boolean right, boolean front, GameMap a, int aId, GameMap b, int bId, GameMap c, int cId, GameMap d, int dId) { }
     private final Map<TreePart, String> treeParts = new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -946,6 +959,12 @@ public final class World {
             int[] facing = front == right ? r : l, side = front == right ? l : r;
             int[] plan = Pixels.leaves((right ? topRight : topLeft).cutout());
             if (front) plan = Pixels.upsideDown(plan);
+            if (!whole) {
+                int[] own = Pixels.fill(lowLeft.cutout());
+                facing = opaque(facing, own);
+                side = opaque(side, own);
+                plan = opaque(plan, own);
+            }
             if (!whole) return solid(new Art.Skin(facing, facing, side, side, plan, high ? Shape.TREE_SINGLE_HIGH : Shape.TREE_SINGLE_LOW));
             int[] profile = Carver.profile(topLeft.cutout(), topRight.cutout(), lowLeft.cutout(), lowRight.cutout());
             Piece piece = Carver.tree(part == 1 ? 8 : part == 2 ? 4 : 0, right, front, profile, facing, side, plan);

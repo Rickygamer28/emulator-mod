@@ -240,6 +240,10 @@ public final class GameMap {
         findPlainWall();
     }
 
+    /** Open grass, perhaps with the edge of something else on it. */
+    boolean isMeadow(int tile) { return meadows.computeIfAbsent(tile, t -> { int[] px = picture(t); return Pixels.meadow(px) >= 180 && Carver.leaves(px) < 40 && Pixels.ink(px) < 6; }); }
+    private final java.util.BitSet lawn = new java.util.BitSet();
+    private final Map<Integer, Boolean> meadows = new ConcurrentHashMap<>();
     /** What a blocked tile outside is, judging by what is left of it without the ground or water behind it. */
     private Kind look(int i) {
         Kind was = kind[i];
@@ -247,13 +251,13 @@ public final class GameMap {
         if (was == Kind.WATER && !inside() && Pixels.solid(rock(id[i])) >= 40) return Kind.SOLID;
         if (was != Kind.TREE && was != Kind.ROCK && was != Kind.SOLID) return was;
         // Open grass on which the game simply does not let you walk.
-        if (was != Kind.SOLID && !underground() && Pixels.meadow(picture(id[i])) >= 226) return Kind.SOLID;
+        if (was != Kind.SOLID && !underground() && isMeadow(id[i])) { lawn.set(i); return Kind.SOLID; }
         int[] px = cutout(id[i]);
         int n = Pixels.solid(px), ink = Pixels.ink(px), green = Pixels.green(px);
         if (isWetTile(id[i])) n = Pixels.solid(rock(id[i]));
         if (isWetTile(id[i])) return n < 16 ? Kind.WATER : n < 150 ? Kind.SOLID : Kind.ROCK;
         if (n < 8 || Pixels.blank(picture(id[i]))) return Kind.SOLID;
-        if (!underground() && ink < 14 && (green * 20 >= n * 9 || was == Kind.TREE && green * 10 >= n * 3)) return Kind.TREE;
+        if (!underground() && ink < 14 && (green * 20 >= n * 9 || was == Kind.TREE && green * 10 >= n * 3)) return Carver.leaves(picture(id[i])) < 40 && Pixels.meadow(picture(id[i])) >= 40 ? ink >= 8 ? Kind.SOLID : Kind.ROCK : Kind.TREE;
         return ink >= 8 ? Kind.SOLID : Kind.ROCK;
     }
     boolean underground() { return type == 4 || type == 5; }
@@ -396,7 +400,7 @@ public final class GameMap {
     int[] content(int x, int z) {
         int i = index(x, z);
         if (house[i] != null || kind[i] == Kind.VOID || kind[i] == Kind.WATER) return null;
-        if (outdoors && blocked[i] && (flower(id[i]) != null || Pixels.meadow(picture(id[i])) >= 226 || rules.isGround(tileName(id[i])))) return null;
+        if (outdoors && blocked[i] && (flower(id[i]) != null || lawn.get(i) || Pixels.meadow(picture(id[i])) >= 226 || rules.isGround(tileName(id[i])))) return null;
         if (isWall(x, z)) {
             int[] wall = plainWall[wallRow(x, z)];
             if (wall == null || wallTop(x) > 0 && z < 4) return null;
@@ -817,11 +821,37 @@ public final class GameMap {
         return px;
     }
 
+    /** Is a tile the same as a common piece of floor, only in other shades? */
+    private boolean isShade(int tile) {
+        return shaded.computeIfAbsent(tile, t -> {
+            if (usual == null) {
+                Map<Integer, Integer> count = new java.util.TreeMap<>();
+                for (int i = 0; i < id.length; i++) if (!blocked[i] && kind[i] == Kind.GROUND && behaviour[i] == 0 && Pixels.solid(overhead(id[i])) == 0) count.merge(id[i], 1, Integer::sum);
+                usual = count.entrySet().stream().filter(e -> e.getValue() >= 4).map(Map.Entry::getKey).toList();
+            }
+            int[] px = picture(t);
+            if (Pixels.colours(px) < 2) return false;
+            for (int f : usual) {
+                int[] floor = picture(f);
+                if (f == t || Pixels.colours(floor) < 2) continue;
+                Map<Long, Integer> pairs = new HashMap<>();
+                for (int p = 0; p < 256; p++) pairs.merge((long) floor[p] << 32 | px[p] & 0xFFFFFFFFL, 1, Integer::sum);
+                Map<Integer, Integer> best = new HashMap<>();
+                pairs.forEach((k, n) -> best.merge((int) (k >> 32), n, Math::max));
+                if (best.values().stream().mapToInt(n -> n).sum() >= 236) return true;
+            }
+            return false;
+        });
+    }
+    private final Map<Integer, Boolean> shaded = new HashMap<>();
+    private List<Integer> usual;
+
     /** What stands on a cell that you can walk on: the foot of a desk against the wall, a chair or a cushion. */
     int[] onFloor(int x, int z) {
         int i = index(x, z);
         if (i >= 0 && walkable(x, z) && isBed(x, z)) return besidesFloor(id[i], false);
         if (!inside() || i < 0 || !walkable(x, z) || isWarpCell(x, z) || Pixels.solid(overhead(id[i])) > 0) return null;
+        if (isShade(id[i])) return null;
         if (isSeat(x, z)) return besidesFloor(id[i], true);
         int[] px = onFloor.computeIfAbsent(id[i], t -> {
             int[] p = cutout(t);
@@ -1260,6 +1290,16 @@ public final class GameMap {
 
     private final Map<Integer, int[]> treeHints = new ConcurrentHashMap<>();
     /** How much trunk a tree tile shows, and which half of the tree it is. */
+    /** For trees like an umbrella: 1 for the left half, 2 for the right half, 3 for leaves alone; 0 for all other trees. */
+    int umbrella(int metatile) {
+        return umbrellas.computeIfAbsent(metatile, t -> {
+            if (!rules.isUmbrella(tileName(t))) return 0;
+            int[] px = picture(t);
+            int left = Carver.wood(px, 0, 5), right = Carver.wood(px, 11, 16);
+            return Math.max(left, right) < 8 ? 3 : right >= left ? 1 : 2;
+        });
+    }
+    private final Map<Integer, Integer> umbrellas = new ConcurrentHashMap<>();
     int[] treeHint(int metatile) {
         return treeHints.computeIfAbsent(metatile, t -> new int[] {Pixels.trunk(cutout(t)), Pixels.lean(cutout(t))});
     }
@@ -1361,7 +1401,15 @@ public final class GameMap {
 
     private record Door(int x, int z) { }
 
-    private void build(Finder finder, List<Integer> cells, int doorX, int doorZ, int floor) {
+    private void build(Finder finder, List<Integer> found, int doorX, int doorZ, int floor) {
+            // A second door belongs to the building too, with the bit of wall above it.
+            List<Integer> cells = new ArrayList<>(found), wall = new ArrayList<>();
+            for (int i : found) for (int d = -1; d <= 1; d += 2) {
+                int j = i + d;
+                if (j < 0 || j >= kind.length || j / width != i / width || cells.contains(j) || !Behaviour.isBuildingDoor(behaviour[j]) || !found.contains(j + d)) continue;
+                cells.add(j);
+                for (int up = j - width; up >= 0 && !cells.contains(up) && cells.contains(up - 1) && cells.contains(up + 1); up -= width) { cells.add(up); blocked[up] = true; wall.add(up); }
+            }
             Door w = new Door(doorX, doorZ);
             int minZ = w.z, minX = w.x, maxX = w.x;
             for (int i : cells) minZ = Math.min(minZ, i / width);
@@ -1397,7 +1445,7 @@ public final class GameMap {
             }
             int top = minZ - over, rows = bottom - top + 1;
             int[][] parts = new int[wide * rows][];
-            for (int i : cells) parts[(i / width - top) * wide + i % width - minX] = cutout(id[i]).clone();
+            for (int i : cells) parts[(i / width - top) * wide + i % width - minX] = (wall.contains(i) ? picture(id[i]) : cutout(id[i])).clone();
             for (int z = top; z < minZ; z++) for (int x = minX; x <= maxX; x++) {
                 int how = hanging.get(minZ - 1 - z)[x - minX];
                 if (how == 0) continue;
@@ -1572,6 +1620,9 @@ public final class GameMap {
         return Stairs.direction(picture(id[i]));
     }
 
+    /** The opening in the wall where stairs go on. */
+    boolean stairwell(int x, int z) { return isWall(x, z) && wallRow(x, z) == 0 && stairs(x, z + 1) != 0; }
+
     /** 0 for the upper row of a wall, 1 for the lower one, -1 where there is no wall. */
     int wallRow(int x, int z) {
         int i = index(x, z);
@@ -1706,7 +1757,10 @@ public final class GameMap {
                     if (!seen[j]) { seen[j] = true; queue.add(j); }
                 }
             }
-            if (closed && cells.size() <= 40) for (int i : cells) if (flower(id[i]) == null) { kind[i] = Kind.ROCK; blocked[i] = true; }
+            // Grass between the rocks stays grass.
+            int grass = 0;
+            for (int i : cells) if (isMeadow(id[i])) grass++;
+            if (closed && cells.size() <= 40 && grass * 2 < cells.size()) for (int i : cells) if (flower(id[i]) == null && !isMeadow(id[i])) { kind[i] = Kind.ROCK; blocked[i] = true; }
         }
     }
     private Set<Integer> meadow;

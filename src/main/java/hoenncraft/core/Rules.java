@@ -11,7 +11,7 @@ import java.util.Map;
 
 /**
  * Corrections made by looking at the numbered pictures. Each line is a name and what it should be:
- * flat, wall, stand, thin, round, box 10 (front 10 pixels high), arch, canopy 20 (an umbrella this high), tree, rock, solid, ground.
+ * flat, wall, stand, thin, round, box 10 (front 10 pixels high), arch, canopy 20 (an umbrella this high), tree, umbrella, rock, solid, ground.
  * For buildings: house 24 flat|sloping (front wall 24 pixels high; up to 6 it counts tiles), front (no roof to be
  * seen), flat, round, dome, steps 10 6 24 104 (a pyramid: depth and height
  * of a step, middle, half its width), low (not a building),
@@ -104,13 +104,14 @@ public final class Rules {
     }
     /** Is this tile known to be a thing of its own? */
     boolean isThing(String tile) { String[] r = rules.get(tile); return r != null && r[1].equals("solid"); }
+    boolean isUmbrella(String tile) { String[] r = rules.get(tile); return r != null && r[1].equals("umbrella"); }
     /** Just ground, although nobody walks there? */
     boolean isGround(String tile) { String[] r = rules.get(tile); return r != null && r[1].equals("ground"); }
     GameMap.Kind kind(String tile, GameMap.Kind guess) {
         String[] r = rules.get(tile);
         if (r == null) return guess;
         return switch (r[1]) {
-            case "tree" -> GameMap.Kind.TREE;
+            case "tree", "umbrella" -> GameMap.Kind.TREE;
             case "rock" -> GameMap.Kind.ROCK;
             case "solid", "ground" -> GameMap.Kind.SOLID;
             default -> guess;

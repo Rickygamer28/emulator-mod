@@ -225,6 +225,7 @@ public final class World {
 
     private int troubles;
     private String trouble;
+    int troubles() { return troubles; }
 
     /** Which part of which object or building a block shows; x, y and z say how far the block is from the corner of that part. */
     public record Owner(String name, Thing.Spot spot, java.util.Set<Thing.Spot> all, int x, int y, int z) { }
@@ -451,13 +452,15 @@ public final class World {
         }
         int i = m.index(x, z);
         if (i >= 0 && m.isWall(x, z)) {
+            // Where only the upper half of the wall is drawn, the rest is as plain as above it.
+            for (int y = 2; y < 4; y++) if (c[GROUND + 1 + y] == null) extend(c, m, y, y + 1);
             extend(c, m, 4, high);
             top(c, m, x, z, sx, sz, high);
             return;
         }
         java.util.Arrays.fill(c, null);
         boolean near = false;
-        for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) near |= m.open(x + dx, z + dz);
+        for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) near |= m.open(x + dx, z + dz) || m.stairwell(x + dx, z + dz);
         if (!near) return;
         foundation(c, GROUND);
         c[GROUND] = ground(m, m.plain(), sx, sz);
@@ -836,6 +839,25 @@ public final class World {
 
     private void tree(String[] c, GameMap m, int bx, int bz, int sx, int sz, int top) {
         int x = bx, z = bz;
+        Place self = place(x, z);
+        int umbrella = self.map().umbrella(self.id());
+        if (umbrella > 0) {
+            Land hill = land(x, z);
+            int partner = umbrella == 1 ? x + 1 : umbrella == 2 ? x - 1 : x, up = hill == null ? 0 : Math.min(hill.lift(x, z), hill.lift(partner, z)), high = Math.max(self.height(), place(partner, z).tree() ? place(partner, z).height() : 0);
+            if (high - self.height() <= 4) up += high - self.height();
+            for (int y = top; y < top + up; y++) c[y] = ground(m, m.plain(), sx, sz);
+            c[top + up] = ground(m, m.plain(), sx, sz);
+            // Both halves take their colours from the one that shows more leaves.
+            int[] look = self.map().picture(self.id()), other = place(partner, z).map().picture(place(partner, z).id());
+            if (Pixels.green(other) > Pixels.green(look)) look = other;
+            int[] leaves = look;
+            if (umbrella < 3) for (int level = 0; level < 2; level++) {
+                String b = sx == 0 && sz == 0 ? art.block(Art.Family.OBJECT, Carver.umbrella(umbrella == 2, level, leaves)) : null;
+                if (b != null) c[top + up + 1 + level * 2] = b;
+            }
+            barrier(c, top + up + 1, top + up + 4);
+            return;
+        }
         Tree t = treeAt(x, z);
         boolean front = t.front, rightSide = t.right;
         int leftX = t.leftX, rightX = t.rightX, crown = t.crown, trunk = t.trunk, otherZ = front ? z - 1 : z + 1, partner = rightSide ? leftX : rightX;

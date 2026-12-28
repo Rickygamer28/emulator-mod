@@ -112,11 +112,76 @@ final class Carver {
         if (bottom) quad("down", new int[] {x0, y0, z0}, new int[] {x1, y0, z1}, uv, plan);
     }
 
+    // ---- trees like an umbrella ----
+
+    /** How much of a strip of the picture is brown wood. */
+    static int wood(int[] px, int from, int to) {
+        int n = 0;
+        for (int y = 0; y < 16; y++) for (int x = from; x < to; x++) { int c = px[y * 16 + x], r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255; if (r > g + 30 && g > b + 15 && r < 190) n++; }
+        return n;
+    }
+    /** From and to in x, y and z for the whole tree, two tiles wide, and what it is made of: 0 wood, 1 leaves. */
+    private static final int[][] UMBRELLA = {
+        {28, 0, 12, 36, 46, 20, 0}, {24, 0, 14, 40, 4, 18, 0}, {28, 0, 9, 36, 4, 23, 0}, {14, 26, 14, 28, 30, 18, 0}, {36, 32, 14, 50, 36, 18, 0},
+        {2, 30, 6, 32, 38, 26, 1}, {6, 30, 2, 28, 38, 30, 1}, {7, 38, 7, 27, 42, 25, 1},
+        {32, 36, 6, 62, 44, 26, 1}, {36, 36, 2, 58, 44, 30, 1}, {37, 44, 7, 57, 48, 25, 1},
+        {15, 46, 6, 49, 54, 26, 1}, {19, 46, 1, 45, 54, 31, 1}, {20, 54, 7, 44, 58, 25, 1},
+    };
+    private static final java.util.Map<java.util.List<Object>, int[][]> LEAVES = new java.util.concurrent.ConcurrentHashMap<>();
+    /** The pictures for one kind of tree: leaves from above, from the side and from below, and wood. */
+    private static int[][] skins(int[] px) {
+        java.util.Map<Integer, Integer> often = new java.util.TreeMap<>();
+        java.util.TreeMap<Integer, Integer> green = new java.util.TreeMap<>(), brown = new java.util.TreeMap<>();
+        for (int c : px) {
+            int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255, light = r + g + b;
+            if (g > r + 10 && r > b + 10) { green.put(light, c); often.merge(c, 1, Integer::sum); } else if (r > g + 30 && g > b + 15 && r < 190) brown.put(light, c);
+        }
+        if (green.isEmpty()) green.put(400, 0xFF9CBD5A);
+        if (brown.isEmpty()) brown.put(250, 0xFF9C5A31);
+        List<Integer> g = new ArrayList<>(green.values()), b = new ArrayList<>(brown.values());
+        int dark = g.get(0), bright = g.get(g.size() - 1), main = often.entrySet().stream().max(java.util.Map.Entry.comparingByValue()).map(java.util.Map.Entry::getKey).orElse(g.get(g.size() / 2)), mid = g.get(Math.max(0, g.indexOf(main) - 1)), wood = b.get(b.size() / 2), bark = b.get(0);
+        return LEAVES.computeIfAbsent(List.of(dark, mid, main, bright, wood, bark), k -> {
+            int[][] t = new int[4][256];
+            for (int p = 0; p < 256; p++) {
+                int x = p & 15, y = p >> 4, h = Land.hash(x, y) & 15;
+                t[0][p] = h == 0 ? bright : h > 13 ? mid : main;
+                t[1][p] = h < 5 ? main : h > 12 ? dark : mid;
+                t[2][p] = h < 4 ? mid : dark;
+                t[3][p] = x % 3 == 0 || h == 1 ? bark : wood;
+            }
+            return t;
+        });
+    }
+    /** Half of such a tree for one tile. @param level 0 for the lower two blocks, 1 for the ones above */
+    static Piece umbrella(boolean right, int level, int[] px) {
+        int[][] skin = skins(px);
+        Carver c = new Carver();
+        for (int[] b : UMBRELLA) {
+            int cut = right ? 32 : 0, base = level * 32;
+            int x0 = Math.max(0, b[0] - cut), x1 = Math.min(32, b[3] - cut), y0 = Math.max(0, b[1] - base), y1 = Math.min(32, b[4] - base), z0 = b[2], z1 = b[5];
+            if (x0 >= x1 || y0 >= y1) continue;
+            int[] side = b[6] == 0 ? skin[3] : skin[1], top = b[6] == 0 ? skin[3] : skin[0], under = b[6] == 0 ? skin[3] : skin[2];
+            c.quad("south", new int[] {x0, y0, z1}, new int[] {x1, y1, z1}, new int[] {x0 / 2, 16 - y1 / 2, (x1 + 1) / 2, 16 - y0 / 2}, side);
+            c.quad("north", new int[] {x0, y0, z0}, new int[] {x1, y1, z0}, new int[] {x0 / 2, 16 - y1 / 2, (x1 + 1) / 2, 16 - y0 / 2}, side);
+            if (b[0] - cut >= 0) c.quad("west", new int[] {x0, y0, z0}, new int[] {x0, y1, z1}, new int[] {z0 / 2, 16 - y1 / 2, (z1 + 1) / 2, 16 - y0 / 2}, side);
+            if (b[3] - cut <= 32) c.quad("east", new int[] {x1, y0, z0}, new int[] {x1, y1, z1}, new int[] {z0 / 2, 16 - y1 / 2, (z1 + 1) / 2, 16 - y0 / 2}, side);
+            if (b[4] <= base + 32) c.quad("up", new int[] {x0, y1, z0}, new int[] {x1, y1, z1}, new int[] {x0 / 2, z0 / 2, (x1 + 1) / 2, (z1 + 1) / 2}, top);
+            if (b[1] >= base && y0 + base > 0) c.quad("down", new int[] {x0, y0, z0}, new int[] {x1, y0, z1}, new int[] {x0 / 2, z0 / 2, (x1 + 1) / 2, (z1 + 1) / 2}, under);
+        }
+        return c.piece();
+    }
+
     // ---- flowers ----
 
     static boolean isPetal(int c) {
         int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
         return c != 0 && Math.max(r, b) >= 130 && (r > g + 12 || b > g + 12 || r > 205 && g > 190 && r + 12 > g);
+    }
+    /** How much of a picture could be leaves or wood. */
+    static int leaves(int[] px) {
+        int n = 0;
+        for (int c : px) if (isLeaf(c) || (c >> 16 & 255) > (c >> 8 & 255) + 8 && (c >> 16 & 255) < 130) n++;
+        return n;
     }
     static boolean isLeaf(int c) {
         int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;

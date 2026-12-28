@@ -43,8 +43,13 @@ public final class SelfTest {
             t.part("people", t::people);
             t.part("trainers", t::trainers);
             t.part("walking", t::walking);
+            t.part("looks", t::looks);
             t.part("playing", t::play); // the part that matters most, so it has its own time
-        } else t.part("walking", t::walking);
+            t.part("every map by itself", t::everywhere);
+        } else {
+            t.part("walking", t::walking);
+            t.part("looks", t::looks);
+        }
         t.line("took " + (System.currentTimeMillis() - start) / 1000 + " s");
         return t;
     }
@@ -66,7 +71,7 @@ public final class SelfTest {
         Set<String> e = examples.computeIfAbsent(kind, k -> new LinkedHashSet<>());
         if (e.contains(where)) return;
         counts.merge(kind, 1, Integer::sum);
-        if (e.size() < 30) e.add(where);
+        if (e.size() < 60) e.add(where);
     }
     private static String trouble(Throwable e) {
         StringBuilder s = new StringBuilder(e.getClass().getSimpleName());
@@ -249,6 +254,8 @@ public final class SelfTest {
     private static final int[][] WAYS = {{0, 1}, {0, -1}, {-1, 0}, {1, 0}};
 
     private void walking() {
+        // Places where the game only lets you come out: holes in the floor above, or doors that a script opens.
+        int arrivals = 0;
         for (GameMap m : world.maps) {
             for (int z = 0; z < m.depth; z++) for (int x = 0; x < m.width; x++) {
                 if (!m.walkable(x, z)) continue;
@@ -280,11 +287,78 @@ public final class SelfTest {
                 if (warp.dynamic()) continue;
                 GameMap to = world.map(warp.group(), warp.map());
                 if (to == null) issue("door to nowhere", at(m, warp.x(), warp.z()));
-                else if (m.index(warp.x(), warp.z()) >= 0 && !m.isWarpCell(warp.x(), warp.z()) && m.walkable(warp.x(), warp.z())) issue("door that does nothing", at(m, warp.x(), warp.z()) + " b" + m.behaviour(warp.x(), warp.z()));
+                else if (m.index(warp.x(), warp.z()) >= 0 && !m.isWarpCell(warp.x(), warp.z()) && m.walkable(warp.x(), warp.z())) arrivals++;
+            }
+        }
+        line("doors where you can only arrive, as in the game: " + arrivals);
+    }
+    private static boolean soft(String block) { return block.startsWith("hoenncraft:edge") && !block.contains("way=15") || block.startsWith("light") || block.startsWith("hoenncraft:slope") || block.startsWith("hoenncraft:over") || block.startsWith("hoenncraft:grass") || block.startsWith("hoenncraft:flat") || block.equals("water"); }
+
+    /** Every room, cave, town and route, block by block. */
+    private void looks() {
+        Inspector eye = new Inspector(world, this::issue);
+        int fine = 0;
+        StringBuilder wrong = new StringBuilder();
+        for (GameMap m : world.maps) try {
+            if (eye.look(m)) fine++; else wrong.append(' ').append(at(m));
+        } catch (RuntimeException e) { issue("crash " + trouble(e), at(m)); }
+        line("maps looked at " + world.maps.size() + ", nothing to see on " + fine + ", something on:" + wrong);
+        if (world.troubles() > 0) line("places that could not be built: " + world.troubles());
+    }
+
+    /**
+     * Walks around on every map there is, whether the story has got there or not, with all badges and all the things
+     * that open a way, and lists whom and what nobody can get to.
+     */
+    private void everywhere() {
+        end = System.currentTimeMillis() + time / 2;
+        mute = true;
+        int maps = 0, cells = 0, reached = 0;
+        List<String[]> found = new ArrayList<>();
+        List<Object[]> apart = new ArrayList<>();
+        try {
+            for (GameMap m : world.maps) {
+                if (System.currentTimeMillis() > end) break;
+                maps++;
+                BitSet been = new BitSet();
+                Set<Integer> met = new HashSet<>();
+                List<Door> starts = new ArrayList<>();
+                for (GameMap.Warp w : m.warps) if (m.index(w.x(), w.z()) >= 0) starts.add(new Door(m, w.x(), w.z(), true));
+                if (m.links.length > 0) for (int i = 0; i < m.kind.length; i++) if ((i % m.width == 0 || i % m.width == m.width - 1 || i < m.width || i >= m.kind.length - m.width) && World.passable(m, i)) starts.add(new Door(m, i % m.width, i / m.width, false));
+                for (Door d : starts) if (!been.get(m.index(d.x, d.z))) free(m, m.index(d.x, d.z), been);
+                int first = -1, away = 0;
+                for (int i = 0; i < m.kind.length; i++) if (World.passable(m, i)) { cells++; if (been.get(i)) reached++; else { away++; if (first < 0) first = i; } }
+                if (away > 0) apart.add(new Object[] {away, at(m, first % m.width, first / m.width) + " " + away});
+                for (Events.Person p : m.events.people) if (p.script() > 0 && p.figure() != 60 && m.index(p.x(), p.z()) >= 0 && !beside(m, been, p.x(), p.z(), p.rangeX() + p.rangeZ() + 1)) found.add(new String[] {p.figure() == 59 ? "ball nobody can get to" : "person nobody can get to", at(m, p.x(), p.z()) + " p" + p.id() + " f" + p.figure()});
+                for (Events.Sign g : m.events.signs) if (g.script() > 0 && m.index(g.x(), g.z()) >= 0 && !beside(m, been, g.x(), g.z(), 1)) found.add(new String[] {"sign nobody can get to", at(m, g.x(), g.z())});
+                for (GameMap.Warp w : m.warps) if (m.index(w.x(), w.z()) >= 0 && m.isWarpCell(w.x(), w.z()) && !been.get(m.index(w.x(), w.z()))) found.add(new String[] {"door nobody can get to", at(m, w.x(), w.z())});
+            }
+        } finally { mute = false; }
+        for (String[] f : found) issue(f[0], f[1]);
+        line("maps " + maps + ", places to walk " + cells + ", within reach " + reached);
+        apart.sort((a, b) -> (int) b[0] - (int) a[0]);
+        line("closed off, biggest first: " + String.join("  ", apart.stream().limit(60).map(o -> (String) o[1]).toList()));
+    }
+    /** Everything around a place, over water and through what can be cut, pushed or smashed. */
+    private static void free(GameMap m, int start, BitSet been) {
+        ArrayDeque<Integer> todo = new ArrayDeque<>(List.of(start));
+        while (!todo.isEmpty()) {
+            int i = todo.poll();
+            if (been.get(i)) continue;
+            been.set(i);
+            for (int k = 0; k < 4; k++) {
+                int j = m.index(i % m.width + WAYS[k][0], i / m.width + WAYS[k][1]);
+                if (j < 0 || been.get(j)) continue;
+                if (m.isWarpCell(i % m.width, i / m.width) && World.passable(m, j) || m.isWarpCell(j % m.width, j / m.width) || World.crosses(m, i, m, j, k)) todo.add(j);
             }
         }
     }
-    private static boolean soft(String block) { return block.startsWith("hoenncraft:edge") && !block.contains("way=15") || block.startsWith("light") || block.startsWith("hoenncraft:slope") || block.startsWith("hoenncraft:over") || block.startsWith("hoenncraft:grass") || block.startsWith("hoenncraft:flat") || block.equals("water"); }
+    private static boolean beside(GameMap m, BitSet been, int x, int z, int far) {
+        for (int dz = -far; dz <= far; dz++) for (int dx = -far; dx <= far; dx++) { int j = m.index(x + dx, z + dz); if (Math.abs(dx) + Math.abs(dz) <= far && j >= 0 && been.get(j)) return true; }
+        // Across a counter.
+        for (int[] d : WAYS) { int j = m.index(x + d[0] * 2, z + d[1] * 2); if (m.behaviour(x + d[0], z + d[1]) == 128 && j >= 0 && been.get(j)) return true; }
+        return false;
+    }
 
     // ---- playing the story ----
 

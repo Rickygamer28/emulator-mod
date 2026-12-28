@@ -406,6 +406,7 @@ public class Thing {
         else if (form == Form.WALL) relief();
         else if (form == Form.THIN) stand();
         else if (form == Form.STAND && isPlant()) plant();
+        else if (form == Form.SEAT && chair() == 0 && roundSeat()) { }
         else if ((form == Form.ROUND || form == Form.SEAT && chair() == 0) && drum()) { }
         else if (form == Form.STAND || form == Form.ROUND) { if (mound) spread(); inflate(); }
         else if (form == Form.SEAT && chair() != 0) seat();
@@ -1197,6 +1198,26 @@ public class Thing {
         return 0;
     }
     /** Four legs, a cushion and a back, in the chair's own colours. */
+    /** A round seat on a foot: the picture shows it from above, closed by a dark line, with the foot below that. */
+    private boolean roundSeat() {
+        int top = first(), bottom = last(), widest = 0, wideAt = top;
+        if (w != 16 || h != 16) return false;
+        for (int y = top; y < bottom; y++) if (left(y) >= 0 && right(y) - left(y) > widest) { widest = right(y) - left(y); wideAt = y; }
+        int split = -1;
+        for (int y = wideAt + 2; y < bottom - 1 && split < 0; y++) if (left(y) >= 0 && right(y) - left(y) < widest - 1 && ink(left(y), right(y), y)) split = y;
+        if (split < 0 || widest < 9 || split - top < 6 || right(top) - left(top) > widest - 3) return false;
+        int l = left(wideAt), r = right(wideAt), rim = Math.max(top + 4, split - 2), near = Math.min(3, (r - l) / 4), a = 2, b = 14, c = 5, d = 11, low = 5, high = 8;
+        int[] picture = picture(0), wood = Pixels.flat(0xFF4A4A5E);
+        int[] side = {l + near, rim, r - near, split};
+        // The seat, with its corners cut off, and the foot under it.
+        textured(c, d, low, high, a, b, new int[] {l + near, top, r - near, rim}, side, side, side, picture);
+        textured(a, c, low, high, 4, 12, new int[] {l, top + 2, l + near, rim - 1}, side, side, side, picture);
+        textured(d, b, low, high, 4, 12, new int[] {r - near, top + 2, r, rim - 1}, side, side, side, picture);
+        int[] foot = {left(split + 1) + 1, split + 1, Math.max(left(split + 1) + 2, right(split + 1) - 1), Math.max(split + 2, bottom - 1)};
+        textured(5, 11, 1, low, 5, 11, foot, foot, foot, foot, picture);
+        block(4, 12, 0, 1, 4, 12, wood, wood);
+        return true;
+    }
     private void seat() {
         char way = chair();
         int[] picture = picture(0);

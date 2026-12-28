@@ -305,7 +305,13 @@ final class Finder {
             whole[(i / m.width - z0) * wide + i % m.width - x0] = raw[i] == null ? content[i] : m.isWetCell(i % m.width, i / m.width) && !m.stony[i] ? m.cutout(m.id[i]) : raw[i];
             if (foot && i / m.width == z1) whole[(deep - 1) * wide + i % m.width - x0] = tiles[(deep - 1) * wide + i % m.width - x0] = feet[i + m.width];
         }
-        if (m.inside() && !onlyAbove) for (int z = Math.max(z0, 1); z <= z0 + deep - 1; z++) if (!m.isWall(x0, z) && !m.isWall(x1, z)) unfloor(m, tiles, wide, z - z0, z);
+        if (m.inside()) for (int z = Math.max(z0, 1); z <= z0 + deep - 1; z++) if (!m.isWall(x0, z) && !m.isWall(x1, z)) unfloor(m, tiles, wide, z - z0, z);
+        if (m.inside() && onlyAbove) {
+            // Nothing but floor in another shade.
+            int left = 0;
+            for (int[] t : tiles) if (t != null) left += Pixels.solid(t) - Pixels.ink(t);
+            if (left < 24) return;
+        }
         int wall = 0;
         while (m.isWall(x0, z0 + wall) || m.isWall(x1, z0 + wall)) wall++;
         Thing t = new Thing(wide, deep, tiles, whole);

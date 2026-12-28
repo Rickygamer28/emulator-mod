@@ -311,3 +311,31 @@ BJ07B ground
 CWKJ7 ground
 I63VO ground
 ODS88 ground
+# Corners of awnings and the ends of white fences
+0VOQU solid
+4UE09 solid
+OFQ99 solid
+GWU9D solid
+S3OI3 solid
+# Trees like an umbrella: flat crowns around a thin trunk that stands between two tiles
+07NLE umbrella
+0GAH5 umbrella
+0H9C1 umbrella
+0P7L8 umbrella
+5RLVC umbrella
+9QN6I umbrella
+C78BV umbrella
+DOU91 umbrella
+KSOFU umbrella
+MJ14A umbrella
+N3GAM umbrella
+OD7TA umbrella
+OPJMU umbrella
+PN2TI umbrella
+STFHX umbrella
+W5DJ7 umbrella
+W82UJ umbrella
+WLNHT umbrella
+XGSMZ umbrella
+YZT7L umbrella
+STTNV umbrella

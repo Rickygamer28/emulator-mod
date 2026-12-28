@@ -338,6 +338,22 @@ final class Land {
     int relief(int x, int z) { return holds(x, z) ? relief[at(x, z)] : sea; }
     /** Passes the new heights on to the maps, once. */
     void raise() {
+        // Water that is closed off lies level with the open water it belongs to.
+        for (GameMap m : maps) {
+            java.util.ArrayDeque<Integer> wet = new java.util.ArrayDeque<>();
+            boolean[] level = new boolean[m.height.length];
+            for (int i = 0; i < level.length; i++) if (m.isOpenWater(i % m.width, i / m.width) && holds(m.worldX + i % m.width, m.worldZ + i / m.width)) { level[i] = true; wet.add(i); }
+            while (!wet.isEmpty()) {
+                int i = wet.poll(), x = i % m.width, z = i / m.width;
+                for (int k = 0; k < 4; k++) {
+                    int a = x + (k == 0 ? 1 : k == 1 ? -1 : 0), b = z + (k == 2 ? 1 : k == 3 ? -1 : 0), j = m.index(a, b);
+                    if (j < 0 || level[j] || m.kind[j] != GameMap.Kind.WATER && !m.isWetCell(a, b) || !holds(m.worldX + a, m.worldZ + b)) continue;
+                    level[j] = true;
+                    relief[at(m.worldX + a, m.worldZ + b)] = relief[at(m.worldX + x, m.worldZ + z)];
+                    wet.add(j);
+                }
+            }
+        }
         // A house stands as high as the ground in front of it, whatever is behind it.
         java.util.Map<House, java.util.Map<Integer, Integer>> front = new java.util.IdentityHashMap<>();
         for (GameMap m : maps) for (int i = 0; i + m.width < m.height.length; i++) if (m.house[i] != null && m.house[i + m.width] != m.house[i] && m.walkable(i % m.width, i / m.width + 1))

@@ -87,6 +87,7 @@ public final class GameMap {
         underTile = new int[n];
         Arrays.fill(under, -1);
         pier = new boolean[n];
+        shadow = new boolean[n];
         lip = new boolean[n];
         stony = new boolean[n];
         rise = new int[n];
@@ -225,6 +226,8 @@ public final class GameMap {
             if (n >= 185) kind[i] = Kind.WATER;
         }
         if (!inside()) for (int i = 0; i < kind.length; i++) if (blocked[i]) kind[i] = rules.kind(tileName(id[i]), look(i));
+        // Beside a bridge the game shows its shade and its railing on the water, but it is water all the same.
+        if (!inside() && water >= 0) for (int i = 0; i < kind.length; i++) if (!blocked[i] && kind[i] == Kind.BRIDGE && elevation[i] == 1) { shadow[i] = true; kind[i] = Kind.WATER; id[i] = water; }
         computeHeights();
         if (!inside()) {
             markBuildings(finder);
@@ -997,7 +1000,7 @@ public final class GameMap {
     }
     /** The map below or above this one, or null. */
     public Link under() { for (Link l : links) if (l.direction() == (underwater() ? 6 : 5)) return l; return null; }
-    public boolean isOpenWater(int x, int z) { int i = index(x, z); return i >= 0 && !blocked[i] && Behaviour.isWater(behaviour[i]); }
+    public boolean isOpenWater(int x, int z) { int i = index(x, z); return i >= 0 && !blocked[i] && (Behaviour.isWater(behaviour[i]) || shadow[i]); }
     public int key() { return group << 8 | num; }
     public boolean isWarpCell(int x, int z) {
         int i = index(x, z);
@@ -1037,6 +1040,8 @@ public final class GameMap {
     }
     /** Planks out over the water: a deck on posts instead of a block of earth. */
     final boolean[] pier;
+    /** Water in the shade of a bridge. */
+    private final boolean[] shadow;
     private void piers() {
         boolean[] seen = new boolean[height.length];
         for (int start = 0; start < height.length; start++) {
@@ -1068,6 +1073,8 @@ public final class GameMap {
         for (int i = 0; i < kind.length; i++) if (kind[i] == Kind.WATER) count.merge(id[i], 1, Integer::sum);
         return count.entrySet().stream().max(Map.Entry.<Integer, Integer>comparingByValue().thenComparing(Map.Entry.comparingByKey())).map(Map.Entry::getKey).orElse(id[cell]);
     }
+    /** Is there water under this bridge? */
+    boolean overWater(int i) { return water >= 0 && underTile[i] >= 0 && (underTile[i] == water || Behaviour.isWater(tiles.behaviour(primary, secondary, underTile[i]))); }
     /** Is there a post in this corner? At every other tile along the sides, where there is water. */
     boolean post(int i, int sx, int sz) {
         int x = i % width, z = i / width;

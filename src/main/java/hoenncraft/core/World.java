@@ -637,6 +637,8 @@ public final class World {
             sea(c, m, m.underTile[i], m.worldX + i % m.width, m.worldZ + i / m.width, sx, sz, low);
             // Posts at the sides of the pier.
             if (m.post(i, sx, sz)) for (int y = top - 1; y > FLOOR && (y >= low || "water".equals(c[y])); y--) c[y] = "dark_oak_fence[waterlogged=" + (y <= low) + "]";
+        } else if (m.overWater(i)) {
+            sea(c, m, m.water, m.worldX + i % m.width, m.worldZ + i / m.width, sx, sz, low);
         } else {
             foundation(c, low);
             c[low] = ground(m, m.underTile[i], sx, sz);

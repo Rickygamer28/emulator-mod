@@ -113,6 +113,21 @@ final class Pixels {
         return Math.abs((a >> 16 & 255) - (b >> 16 & 255)) + Math.abs((a >> 8 & 255) - (b >> 8 & 255)) + Math.abs((a & 255) - (b & 255)) <= by;
     }
     static boolean isBlack(int c) { return c != 0 && (c & 0xF8F8F8) == 0; }
+    /** Stairs: nearly every row is one colour from side to side, and the rows differ. */
+    static boolean striped(int[] px) {
+        int rows = 0;
+        java.util.Set<Integer> colours = new java.util.HashSet<>();
+        for (int y = 0; y < 16; y++) {
+            int most = 0, colour = 0;
+            for (int x = 0; x < 16; x++) {
+                int n = 0;
+                for (int k = 0; k < 16; k++) if (px[y * 16 + k] == px[y * 16 + x]) n++;
+                if (n > most) { most = n; colour = px[y * 16 + x]; }
+            }
+            if (most >= 11) { rows++; colours.add(colour); }
+        }
+        return rows >= 13 && colours.size() >= 3;
+    }
     static int black(int[] px) { int n = 0; for (int c : px) if (isBlack(c)) n++; return n; }
     /** The nearest colour instead of the black outside of a room. */
     static int[] unblack(int[] px) {

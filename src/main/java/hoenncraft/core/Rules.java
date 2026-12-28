@@ -16,6 +16,8 @@ import java.util.Map;
  * seen), flat, round, dome, steps 10 6 24 104 (a pyramid: depth and height
  * of a step, middle, half its width), low (not a building),
  * hall 0 -1 6 5 (all of it is one building: where it begins from this tile, width and depth),
+ * part left top right bottom hidden box 10 free (indoors: these pixels, counted from the corner of this tile, are a thing of
+ * their own, and this many rows at its foot are hidden by what stands in front of it; free if it stands a little away from the wall, whole if it reaches into cells that count as floor),
  * floor left top right bottom (an upper floor), mark front|top|slope left top right bottom (part of the picture).
  */
 public final class Rules {
@@ -72,7 +74,9 @@ public final class Rules {
             List<String[]> known = foot == null ? null : buildings.get("@" + Thing.name(foot, 16));
             if (known != null && List.of("box", "stand", "thin").contains(known.get(0)[1])) r = known.get(0);
         }
-        if (r == null) return;
+        if (r != null) form(t, r);
+    }
+    private static void form(Thing t, String[] r) {
         switch (r[1]) {
             case "flat" -> t.form = Thing.Form.FLAT;
             case "wall" -> t.form = Thing.Form.WALL;
@@ -125,6 +129,26 @@ public final class Rules {
             return new int[] {Integer.parseInt(rule[2]), Integer.parseInt(rule[3]), Integer.parseInt(rule[4]), Integer.parseInt(rule[5])};
         } catch (NumberFormatException wrong) { return null; }
         return null;
+    }
+    record Part(int left, int top, int right, int bottom, int hidden, String[] shape) {
+        boolean whole() { return List.of(shape).contains("whole"); }
+        void apply(Thing t) {
+            form(t, shape);
+            t.free = List.of(shape).contains("free");
+            t.reach = 24;
+        }
+    }
+    private final Map<String, List<Part>> parts = new HashMap<>();
+    List<Part> parts(String tile) {
+        return parts.computeIfAbsent(tile, k -> {
+            List<Part> all = new java.util.ArrayList<>();
+            for (String[] r : buildings.getOrDefault("@" + k, List.of())) if (r[1].equals("part") && r.length >= 8) try {
+                all.add(new Part(Integer.parseInt(r[2]), Integer.parseInt(r[3]), Integer.parseInt(r[4]), Integer.parseInt(r[5]), Integer.parseInt(r[6]), java.util.Arrays.copyOfRange(r, 6, r.length)));
+            } catch (NumberFormatException wrong) {
+                // A typing mistake in the player's own file is simply left out.
+            }
+            return all;
+        });
     }
     /** Is there a rule for a building with this tile? */
     boolean isKnown(String tile) { return buildings.containsKey("@" + tile); }

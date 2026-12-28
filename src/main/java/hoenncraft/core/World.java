@@ -534,6 +534,30 @@ public final class World {
             Pixels.quarter(px, sz, low), Pixels.quarter(px, 1 - sz, low), top));
     }
 
+    /**
+     * A ledge that drops to the side is drawn half as ground and half as the rock below it. Seen from above there is
+     * ground up to the edge, and the rock is the side of the block.
+     */
+    static int[] brink(int[] px, boolean west) {
+        int[] from = west ? mirrored(px) : px, out = from.clone();
+        java.util.Set<Integer> ground = new java.util.HashSet<>();
+        for (int p = 0; p < 256; p++) if ((p & 15) < 3) ground.add(from[p]);
+        int edge = 3;
+        for (; edge < 16; edge++) {
+            int n = 0;
+            for (int y = 0; y < 16; y++) if (ground.contains(from[y * 16 + edge])) n++;
+            if (n < 8) break;
+        }
+        if (edge < 5 || edge > 12) return px;
+        for (int y = 0; y < 16; y++) for (int x = edge - 1; x < 16; x++) out[y * 16 + x] = from[y * 16 + (x < 13 ? x % (edge - 1) : edge + x - 13)];
+        return west ? mirrored(out) : out;
+    }
+    private static int[] mirrored(int[] px) {
+        int[] out = new int[256];
+        for (int p = 0; p < 256; p++) out[p] = px[p ^ 15];
+        return out;
+    }
+
     private static void foundation(String[] c, int top) {
         c[FLOOR] = "bedrock";
         for (int y = FLOOR + 1; y < top; y++) c[y] = "dirt";
@@ -566,8 +590,12 @@ public final class World {
                 int i = m.index(lx, lz);
                 // A ledge you jump down from: the upper half of the picture is its top, the lower half its front.
                 boolean south = i >= 0 && m.behaviour[i] == Behaviour.LEDGE_SOUTH;
-                c[top + 1] = remember(m, south ? 2 : 3, id, sx, sz, () -> south
-                    ? upright(px, sx, sz, 1, Pixels.quarter(px, sx, 0)) : solid(Art.Skin.all(Pixels.quarter(px, sx, sz))));
+                int way = i < 0 ? 0 : m.behaviour[i] - Behaviour.LEDGE_SOUTH + 3;
+                c[top + 1] = remember(m, south ? 2 : 3, id, sx, sz, () -> {
+                    if (south) return upright(px, sx, sz, 1, Pixels.quarter(px, sx, 0));
+                    int[] side = Pixels.quarter(px, sx, sz);
+                    return solid(new Art.Skin(side, side, side, side, way > 1 ? side : Pixels.quarter(brink(px, way == 1), sx, sz)));
+                });
                 if (i >= 0) c[top + 2] = "hoenncraft:ledge[way=" + (m.behaviour[i] - 56) + "]";
             }
             case TREE -> {
@@ -825,7 +853,7 @@ public final class World {
 
     /** A tile somewhere in the world, whichever map or border it comes from. */
     private record Place(GameMap map, int id, GameMap.Kind kind, int height) {
-        int[] cutout() { return map.cutout(id); }
+        int[] cutout() { return tree() ? map.treeCutout(id) : map.cutout(id); }
         int trunk() { return map.treeHint(id)[0]; }
         int lean() { return map.treeHint(id)[1]; }
         boolean tree() { return kind == GameMap.Kind.TREE; }
@@ -989,10 +1017,21 @@ public final class World {
         barrier(c, top + 1, Math.min(HEIGHT - 1, top + high));
     }
 
+    private static boolean lane(int[] px) {
+        if (Pixels.green(px) < 250) return false;
+        for (int c : px) if (Thing.light(c) < 90) return false;
+        return true;
+    }
     /** A cave mouth or gate: solid, and walking into it takes you through. */
     private void opening(String[] c, GameMap m, int x, int z, int sx, int sz, int i) {
         int top = GROUND + m.height[i], back = m.index(x, z - 1);
         foundation(c, top);
+        if (lane(m.picture(m.id[i]))) {
+            // A way on into the wood: nothing but shaded grass between the trees.
+            c[top] = ground(m, m.id[i], sx, sz);
+            barrier(c, top + 1, top + 4);
+            return;
+        }
         c[top] = ground(m, m.plain(), sx, sz);
         for (int y = 0; y < 4; y++) {
             int[] px = m.picture(y >= 2 && back >= 0 && !m.walkable(x, z - 1) ? m.id[back] : m.id[i]);

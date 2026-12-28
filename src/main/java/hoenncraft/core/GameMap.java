@@ -559,7 +559,7 @@ public final class GameMap {
                 highest = Math.min(highest, at);
                 for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
                     int nx = x + dx, ny = y + dy, j = ny * w + nx, i = (ny >> 4) * width + (nx >> 4);
-                    if (dx * dy != 0 || nx < 0 || ny < 0 || nx >= w || ny >= depth * 16 || seen[j] || content[i] == null || content[i][(ny & 15) * 16 + (nx & 15)] == 0) continue;
+                    if (dx * dy != 0 || nx < 0 || ny < 0 || nx >= w || ny >= depth * 16 || seen[j] || corner(x >> 4, y >> 4) != corner(nx >> 4, ny >> 4) || content[i] == null || content[i][(ny & 15) * 16 + (nx & 15)] == 0) continue;
                     seen[j] = true;
                     part.add(j);
                 }
@@ -579,6 +579,8 @@ public final class GameMap {
         }
         for (int i = 0; i < content.length; i++) if (content[i] != null && isWall(i % width, i / width) && Pixels.solid(content[i]) < 6) content[i] = null;
     }
+    /** Where the back wall turns to the front, at both ends of the room. Whatever stands beside it is no part of it. */
+    private boolean corner(int x, int z) { return (x == 0 || x == width - 1) && Pixels.black(picture(id[z * width + x])) >= 20; }
     private final int[][] wallFace;
     /** What has the colour of the wall but is closed in by an outline belongs to the furniture after all. */
     private void restore(int[][] content) {
@@ -937,7 +939,7 @@ public final class GameMap {
     int floorUnder(int x, int z) {
         for (int r = 1; r <= 3; r++) for (int[] d : new int[][] {{-1, 0}, {1, 0}, {0, 1}, {0, -1}}) {
             int nx = x + d[0] * r, nz = z + d[1] * r;
-            if (walkable(nx, nz) && !adopted[index(nx, nz)] && !isWarpCell(nx, nz) && !stoodOn(nx, nz) && Pixels.solid(overhead(id[index(nx, nz)])) == 0) return id[index(nx, nz)];
+            if (walkable(nx, nz) && !(inside() && (bare[index(nx, nz)] || shown != null && shown[index(nx, nz)] != null && Pixels.solid(shown[index(nx, nz)]) > 30)) && !adopted[index(nx, nz)] && !isWarpCell(nx, nz) && !stoodOn(nx, nz) && Pixels.solid(overhead(id[index(nx, nz)])) == 0) return id[index(nx, nz)];
         }
         return plain;
     }
@@ -1332,6 +1334,27 @@ public final class GameMap {
         return cutouts.computeIfAbsent(metatile, t -> {
             int[] px = tiles.pixels(primary, secondary, t, groundTiles, plainColours);
             if (!inside() && isPlainlyWet(t)) Pixels.dry(px);
+            return px;
+        });
+    }
+    private final Map<Integer, int[]> lit = new ConcurrentHashMap<>();
+    /** Trees at the edge of a wood stand in one plain shade, which is part of the ground. */
+    int[] treeCutout(int metatile) {
+        return lit.computeIfAbsent(metatile, t -> {
+            int[] px = cutout(t);
+            int shade = px[240];
+            if (shade == 0 || shade != px[255] || treeHint(t)[0] == 0) return px;
+            px = px.clone();
+            ArrayDeque<Integer> todo = new ArrayDeque<>(List.of(240, 255));
+            while (!todo.isEmpty()) {
+                int p = todo.poll();
+                if (p < 96 || p > 255 || px[p] != shade) continue;
+                px[p] = 0;
+                if ((p & 15) > 0) todo.add(p - 1);
+                if ((p & 15) < 15) todo.add(p + 1);
+                todo.add(p - 16);
+                todo.add(p + 16);
+            }
             return px;
         });
     }
@@ -1861,7 +1884,7 @@ public final class GameMap {
                 if (j < 0 || thing[j] != null) continue;
                 Cliff.Look l = cliff().look(j);
                 if (l != null) { rock++; if (!l.steep()) stone.merge(id[j], l.lip() ? 1 : 4, Integer::sum); }
-                else if (walkable(x + dx, z + dz)) { if (Pixels.meadow(picture(id[j])) < 60) { rock++; stone.merge(id[j], 3, Integer::sum); } else other++; }
+                else if (walkable(x + dx, z + dz)) { if (Pixels.striped(picture(id[j]))) continue; if (Pixels.meadow(picture(id[j])) < 60) { rock++; stone.merge(id[j], 3, Integer::sum); } else other++; }
             }
             return rock < 4 || rock <= other * 2 || stone.isEmpty() ? plain() : stone.entrySet().stream().max(Map.Entry.comparingByValue()).get().getKey();
         });

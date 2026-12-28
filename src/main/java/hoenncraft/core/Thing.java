@@ -32,6 +32,10 @@ public class Thing {
     boolean boat;
     /** A rock in the water, which never gets thinner towards its foot. */
     boolean mound;
+    /** Stands a little away from the wall. */
+    boolean free;
+    /** How far from the wall something may end and still stand against it. */
+    int reach = 40;
     /** Known to be one thing, whatever its outline looks like. */
     boolean single;
     /** For what stands against the back wall: the row where the wall meets the floor. */
@@ -488,6 +492,8 @@ public class Thing {
         t.wall = wall;
         t.backed = backed;
         t.single = single;
+        t.free = free;
+        t.reach = reach;
         t.out = out;
         t.used = used;
         t.made = made;
@@ -769,8 +775,25 @@ public class Thing {
         return n > 30 && leaves * 5 >= n * 2;
     }
     private static boolean isLeaf(int c) { int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255; return g > r + 12 && g > b + 12; }
+    /** Wall and floor that show between the leaves and beside the pot are not part of the plant. */
+    private void weed() {
+        java.util.ArrayDeque<Integer> todo = new java.util.ArrayDeque<>();
+        boolean[] seen = new boolean[w * h];
+        for (int i = 0; i < seen.length; i++) { int x = i % w, y = i / w; if (px[i] == 0 || x == 0 || y == 0 || x == w - 1 || y == h - 1) todo.add(i); }
+        while (!todo.isEmpty()) {
+            int i = todo.poll(), x = i % w, y = i / w;
+            if (seen[i] || px[i] != 0 && (Pixels.isInk(px[i]) || isLeaf(px[i]))) continue;
+            seen[i] = true;
+            if (px[i] != 0) wipe(x, y);
+            if (x > 0) todo.add(i - 1);
+            if (x < w - 1) todo.add(i + 1);
+            if (y > 0) todo.add(i - w);
+            if (y < h - 1) todo.add(i + w);
+        }
+    }
     /** The pot is round. The leaves are the game's own picture, crossed four times, so they look full from every side. */
     private void plant() {
+        if (indoors) weed();
         int bottom = last();
         for (int tx = 0; tx < wide; tx++) {
             int left = w, right = -1, widest = 0, pot = bottom;
@@ -796,7 +819,7 @@ public class Thing {
                 }
                 part(own, 0, Form.STAND, 0, 0).inflate();
             }
-            for (int turn = 0; turn < 4; turn++) for (int lo = 0; lo < bottom - first(); ) {
+            for (int turn = 0; turn < 4; turn++) for (int lo = bottom - pot; lo < bottom - first(); ) {
                 int hi = lo + 1;
                 while (hi < bottom - first() && hi % 16 != 0 && (bottom - hi) % 16 != 0) hi++;
                 int row = bottom - hi, ty = row >> 4;
@@ -894,21 +917,26 @@ public class Thing {
             }
         }
         // Against the back wall there is no gap behind it.
-        if (backed && lift == 0 && !arch && !canopy) for (int x = 0; x < w; x++) {
+        if (backed && !free && lift == 0 && !arch && !canopy) for (int x = 0; x < w; x++) {
             int z = wall;
-            while (z < h && z < wall + 40 && !full[z * w + x]) z++;
+            while (z < h && z < wall + reach && !full[z * w + x]) z++;
             if (z >= h || !full[z * w + x] || z == wall) continue;
             int v = Math.max(first(), z - f), foots = foot[z * w + x];
             // Not the dark edge at the back, but the surface in front of it, with its pattern.
-            for (int k = 1; k <= 4; k++) if (drawn(x, v + k) && v + k < foots - f && !Pixels.isInk(px[(v + k) * w + x])) { v += k; break; }
+            for (int k = 1; k <= 4; k++) if (drawn(x, v + k) && v + k < foots - f && !Pixels.isInk(px[(v + k) * w + x]) && !line(v + k)) { v += k; break; }
             int n = 1;
-            while (n < 6 && v + n < foots - f && drawn(x, v + n) && !Pixels.isInk(px[(v + n) * w + x])) n++;
+            while (n < 6 && v + n < foots - f && drawn(x, v + n) && !Pixels.isInk(px[(v + n) * w + x]) && major(v + n) == major(v)) n++;
+            // The line where the picture ends is no longer an edge.
+            int end = z;
+            while (end < z + 3 && end + 1 < foots && drawn(x, end - f) && (Pixels.isInk(px[(end - f) * w + x]) || line(end - f))) end++;
+            if (end == z + 3 || end + 2 >= foots) end = z;
+            z = end;
             for (int k = wall; k < z; k++) {
                 full[k * w + x] = true;
                 foot[k * w + x] = foots;
                 gap[k * w + x] = gap[z * w + x];
                 int r = (z - 1 - k) % (2 * n);
-                if (drawn(x, v)) paint[k * w + x] = k == wall ? ink : plainly(px[(v + (r < n ? r : 2 * n - 1 - r)) * w + x]);
+                if (drawn(x, v)) paint[k * w + x] = k == wall ? ink : common(plainly(px[(v + (r < n ? r : 2 * n - 1 - r)) * w + x]), v + (r < n ? r : 2 * n - 1 - r));
             }
             stretched[x] = z;
         }
@@ -961,6 +989,36 @@ public class Thing {
     /** The colours of the surface itself; anything else is something on it. */
     private java.util.Set<Integer> pattern = java.util.Set.of();
     private int plainly(int c) { return pattern.isEmpty() || pattern.contains(c) ? c : surface; }
+    /** Is this whole row clearly darker than the surface in front of it? */
+    private boolean line(int row) {
+        return lines.computeIfAbsent(row, r -> {
+            long own = 0, next = 0;
+            int a = 0, b = 0;
+            for (int x = 0; x < w; x++) {
+                if (drawn(x, r)) { own += light(px[r * w + x]); a++; }
+                if (drawn(x, r + 2)) { next += light(px[(r + 2) * w + x]); b++; }
+            }
+            return a > 0 && a <= w / 8 && b > w / 2 || a >= 10 && b >= 10 && next / b - own / a > 45;
+        });
+    }
+    private final Map<Integer, Boolean> lines = new java.util.HashMap<>();
+    /** A single speck in a row would become a line across the whole top. */
+    private int common(int c, int row) {
+        int all = 0, own = 0, most = 0, best = major(row);
+        for (int x = 0; x < w; x++) if (drawn(x, row)) { all++; if (px[row * w + x] == c) own++; if (px[row * w + x] == best) most++; }
+        return all >= 16 && own <= 2 && most * 2 >= all ? best : c;
+    }
+    /** The most common colour of a row. */
+    private int major(int row) {
+        return majors.computeIfAbsent(row, r -> {
+            Map<Integer, Integer> count = new java.util.TreeMap<>();
+            for (int x = 0; x < w; x++) if (drawn(x, r)) count.merge(px[r * w + x], 1, Integer::sum);
+            int best = 0;
+            for (Map.Entry<Integer, Integer> e : count.entrySet()) if (e.getValue() > count.getOrDefault(best, 0)) best = e.getKey();
+            return best;
+        });
+    }
+    private final Map<Integer, Integer> majors = new java.util.HashMap<>();
     /** A level surface made up here, pixel by pixel as seen from above; 0 is open. */
     private void painted(int[] paint, int high) {
         for (int cz = 0; cz < deep; cz++) for (int cx = 0; cx < wide; cx++) {
@@ -1199,12 +1257,17 @@ public class Thing {
     }
     /** Four legs, a cushion and a back, in the chair's own colours. */
     /** A round seat on a foot: the picture shows it from above, closed by a dark line, with the foot below that. */
+    private boolean mostlyInk(int y) {
+        int n = 0, all = 0;
+        for (int x = left(y); x < right(y); x++) if (drawn(x, y)) { all++; if (Pixels.isInk(px[y * w + x])) n++; }
+        return n >= 5 && n * 4 >= all * 3;
+    }
     private boolean roundSeat() {
         int top = first(), bottom = last(), widest = 0, wideAt = top;
         if (w != 16 || h != 16) return false;
         for (int y = top; y < bottom; y++) if (left(y) >= 0 && right(y) - left(y) > widest) { widest = right(y) - left(y); wideAt = y; }
         int split = -1;
-        for (int y = wideAt + 2; y < bottom - 1 && split < 0; y++) if (left(y) >= 0 && right(y) - left(y) < widest - 1 && ink(left(y), right(y), y)) split = y;
+        for (int y = wideAt + 2; y < bottom - 1 && split < 0; y++) if (left(y) >= 0 && right(y) - left(y) < widest - 1 && mostlyInk(y)) split = y;
         if (split < 0 || widest < 9 || split - top < 6 || right(top) - left(top) > widest - 3) return false;
         int l = left(wideAt), r = right(wideAt), rim = Math.max(top + 4, split - 2), near = Math.min(3, (r - l) / 4), a = 2, b = 14, c = 5, d = 11, low = 5, high = 8;
         int[] picture = picture(0), wood = Pixels.flat(0xFF4A4A5E);

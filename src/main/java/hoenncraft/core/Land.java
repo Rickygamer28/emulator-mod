@@ -99,7 +99,7 @@ final class Land {
     /** Slopes that are already there: bit 0 to 3 for the way up from this cell. */
     private byte[] climbs;
     private short[][] flow;
-    private static final int NEVER = 1000, WORTH = 40;
+    private static final int NEVER = 1000, WORTH = 90;
     /** The sea is this high, so that nothing needs to be lower than 0. */
     private int sea;
     int sea() { return sea; }
@@ -158,11 +158,15 @@ final class Land {
                 int c = all.get(k), dx = q % 7 - 3, dz = q / 7 - 3, j = c + dz * w + dx;
                 boolean across = above(ledge[c], 0) + above(ledge[c], 1) > 0;
                 if (j < 0 || j >= n || ledge[j] == 0 || seen[j] || Math.abs(across ? dx : dz) > 1 && above(ledge[c], across ? 0 : 2) == above(ledge[j], across ? 0 : 2) && above(ledge[c], across ? 1 : 3) == above(ledge[j], across ? 1 : 3) || !fits(c, j)) continue;
+                // Two edges side by side, one step after the other, are two edges.
+                if (across && dx != 0 && above(ledge[c], 0) == above(ledge[j], 0) && above(ledge[c], 1) == above(ledge[j], 1) && (alike(c, c + dx, 0) || alike(j, j - dx, 0))) continue;
+                if (!across && dz != 0 && above(ledge[c], 2) == above(ledge[j], 2) && above(ledge[c], 3) == above(ledge[j], 3) && (alike(c, c + dz * w, 2) || alike(j, j - dz * w, 2))) continue;
                 seen[j] = true;
                 all.add(j);
             }
             edges++;
             if (terrace(all, h)) kept++;
+            else flat.add(i);
         }
         survey();
         crags(h);
@@ -172,6 +176,11 @@ final class Land {
         parent = null; ground = ledge = dear = climbs = null; level = lip = null; flow = null;
         return h;
     }
+    /** Ledges with the same height on both sides, for a look at why. */
+    final List<Integer> flat = new java.util.ArrayList<>();
+    final StringBuilder why = new StringBuilder();
+    String flats() { StringBuilder b = new StringBuilder(); for (int i : flat) b.append(' ').append(x0 + i % w).append(',').append(z0 + i / w); return b.toString(); }
+    private boolean alike(int a, int b, int way) { return b >= 0 && b < ledge.length && ledge[b] > 0 && above(ledge[a], way) == above(ledge[b], way) && above(ledge[a], way + 1) == above(ledge[b], way + 1); }
     /** How many cliffs beside a path became real ones, and how many there are. */
     int lifted, crags;
     /** Where the game keeps the paths above and below a cliff on one level, the upper one rises here too, with a slope where the stairs are. */
@@ -252,7 +261,8 @@ final class Land {
             for (int k = 1, j = i + step(way); k <= 3 && !edge(j) && ground[j] == OPEN; k++, j += step(way)) (up ? high : low).add(j);
         }
         high.removeAll(cells);
-        for (int i : high) if (low.contains(i)) return false;
+        for (int i : high) if (low.contains(i)) { why.append(" both"); return false; }
+        if (high.isEmpty()) why.append(" none");
         return !high.isEmpty() && raise(own, high, low, h);
     }
     private boolean raise(java.util.Set<Integer> own, java.util.Set<Integer> high, java.util.Set<Integer> low, int[] h) {
@@ -297,7 +307,7 @@ final class Land {
                 j = i;
             }
             total += least;
-            if (total > WORTH) break;
+            if (total > WORTH) { why.append(" dear"); break; }
             for (int k = 0; k < tail; k++) from[queue[k]] = 0;
             from[end] = 0;
         }

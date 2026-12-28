@@ -164,6 +164,7 @@ final class Finder {
         if (m.inside()) m.shown = content;
         feet = new int[content.length][];
         if (m.inside()) for (int i = m.width; i < content.length; i++) if (content[i] != null && content[i - m.width] != null) { part(content, i); if (feet[i] == null && m.walkable(i % m.width, i / m.width) && !m.walkable(i % m.width, i / m.width - 1)) pushed(content, i); }
+        if (m.inside()) { m.shown = content.clone(); parts(m, content); }
         boolean[] done = new boolean[content.length];
         for (int s = 0; s < content.length; s++) {
             if (content[s] == null || done[s]) continue;
@@ -182,6 +183,49 @@ final class Finder {
             place(m, content, raw, cells);
         }
     }
+
+    /** Things that the game draws into each other, such as the machine behind the counter and the counter itself, taken apart by a rule. */
+    private void parts(GameMap m, int[][] content) {
+        for (int s = 0; s < content.length; s++) for (Rules.Part part : rules.parts(m.tileName(m.id[s]))) {
+            int x0 = s % m.width * 16 + part.left(), z0 = s / m.width * 16 + part.top(), x1 = x0 + part.right() - part.left(), z1 = z0 + part.bottom() - part.top();
+            if (x0 < 0 || z0 < 0 || x1 > m.width * 16 || z1 + part.hidden() > m.depth * 16) continue;
+            int[][] own = new int[content.length][];
+            for (int z = z0; z < z1; z++) for (int x = x0; x < x1; x++) {
+                int i = (z >> 4) * m.width + (x >> 4), p = (z & 15) * 16 + (x & 15);
+                if (content[i] == null && part.whole() && !m.isWall(i % m.width, i / m.width)) {
+                    // The foot of something, in a cell where the game lets you walk.
+                    if (own[i] == null) { own[i] = new int[256]; m.adopted[i] = true; }
+                    own[i][p] = m.picture(m.id[i])[p];
+                    continue;
+                }
+                if (content[i] == null || content[i][p] == 0) continue;
+                if (own[i] == null) { own[i] = new int[256]; content[i] = content[i].clone(); }
+                own[i][p] = content[i][p];
+                content[i][p] = 0;
+            }
+            for (int i = 0; i < own.length; i++) if (own[i] != null && m.shown[i] == null) m.shown[i] = own[i].clone();
+            // The lower end is hidden behind something else; it carries on down to the floor.
+            for (int x = x0; x < x1; x++) {
+                int z = z1 - 1, c = 0;
+                while (z >= z0 && c == 0) { int[] px = own[(z >> 4) * m.width + (x >> 4)]; c = px == null ? 0 : px[(z & 15) * 16 + (x & 15)]; z--; }
+                for (z++; z < z1 + part.hidden() && c != 0 && part.hidden() > 0; z++) {
+                    int i = (z >> 4) * m.width + (x >> 4);
+                    if (own[i] == null) own[i] = new int[256];
+                    own[i][(z & 15) * 16 + (x & 15)] = c;
+                }
+            }
+            List<Integer> cells = new ArrayList<>();
+            for (int i = 0; i < own.length; i++) {
+                if (own[i] != null) cells.add(i);
+                if (own[i] != null && content[i] != null && Pixels.solid(content[i]) == 0) content[i] = null;
+            }
+            if (cells.isEmpty()) continue;
+            this.part = part;
+            place(m, own, own, cells);
+            this.part = null;
+        }
+    }
+    private Rules.Part part;
 
     /** The upper halves of cells where one thing ends and the next begins. */
     private int[][] feet;
@@ -345,7 +389,7 @@ final class Finder {
                 if (onlyAbove && cells.size() == 1 && (t.chair() != 0 || m.isSeat(x0, z0))) t.form = Thing.Form.SEAT;
                 t.boat = afloat && wide > 1 && deep > 1;
                 t.mound = wet && !t.boat && t.isBoulder(false, true);
-                rules.apply(t);
+                if (part != null) part.apply(t); else rules.apply(t);
                 model = t.pieces();
             } catch (RuntimeException e) {
                 // One odd object must never keep the whole game from loading.

@@ -122,6 +122,29 @@ final class Cliff {
     }
     /** The tile that lies on top of a piece of cliff: whatever the land above it is made of. */
     int cover(int i) {
+        int own = first(i);
+        Look l = look(i);
+        if (l == null || !l.steep() || bare(own)) return own;
+        // A single green patch in the middle of bare rock is a mistake: it takes what lies on the ledges around it.
+        java.util.Map<Integer, Integer> stone = new java.util.TreeMap<>();
+        int green = 0, bare = 0;
+        for (int k = 0; k < 9; k++) {
+            int j = map.index(i % map.width + k % 3 - 1, i / map.width + k / 3 - 1);
+            if (k == 4 || j < 0) continue;
+            Look o = look(j);
+            if (o == null && !map.walkable(j % map.width, j / map.width)) continue;
+            int c = o == null ? map.id[j] : first(j);
+            if (Pixels.striped(map.picture(c))) continue;
+            if (!bare(c)) green++; else { bare++; if (o != null) stone.merge(c, 1, Integer::sum); }
+        }
+        return bare <= green || stone.isEmpty() ? own : stone.entrySet().stream().max(java.util.Map.Entry.comparingByValue()).get().getKey();
+    }
+    private boolean bare(int tile) {
+        int n = 0;
+        for (int c : map.picture(tile)) if (earthy(c)) n++;
+        return n >= 200;
+    }
+    private int first(int i) {
         Look l = look(i);
         if (l == null || !l.steep()) return map.id[i];
         int x = i % map.width, z = i / map.width;
@@ -129,7 +152,7 @@ final class Cliff {
             int a = x + (part == 2 ? 0 : l.x() * k), b = z + (part == 1 ? 0 : l.z() * k), j = map.index(a, b);
             if (j < 0 || j == i) continue;
             Look o = look(j);
-            if (o != null && !o.steep() || map.walkable(a, b) && !map.isWarpCell(a, b) && map.kind[j] != GameMap.Kind.WATER) return map.id[j];
+            if (o != null && !o.steep() || map.walkable(a, b) && !map.isWarpCell(a, b) && map.kind[j] != GameMap.Kind.WATER && !Pixels.striped(map.picture(map.id[j]))) return map.id[j];
         }
         for (int k = 1; k < 6; k++) for (int q = 0; q < 4; q++) {
             int j = map.index(x + (q == 0 ? k : q == 1 ? -k : 0), z + (q == 2 ? -k : q == 3 ? k : 0));

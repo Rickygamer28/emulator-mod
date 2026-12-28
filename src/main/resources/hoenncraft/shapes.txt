@@ -211,13 +211,13 @@ V81WH arch
 IUATN box 12
 TZKDZ box 12
 # Inner walls, recognised by the tile at their foot
-@50T2W box 23
-@NVWV9 box 23
-@WE7BD box 23
-@M8JHO box 23
-@QGP0K box 23
-@2D4FG box 23
-@3FGAX box 23
+@50T2W box 23 free
+@NVWV9 box 23 free
+@WE7BD box 23 free
+@M8JHO box 23 free
+@QGP0K box 23 free
+@2D4FG box 23 free
+@3FGAX box 23 free
 @078KA box 25
 @9QQPX box 25
 @RLHLO box 25
@@ -342,3 +342,15 @@ WLNHT umbrella
 XGSMZ umbrella
 YZT7L umbrella
 STTNV umbrella
+# The Pokémon Center: the healing machine, the computer and its keys stand behind the counter.
+@5CIQT part 0 -16 32 13 9 box 14
+@5CIQT part 53 -8 64 9 10 box 23 free
+@5CIQT part 47 -2 53 9 10 box 12 free
+@5CIQT part 32 -16 47 13 0 flat 0
+@5CIQT part -16 -16 80 32 0 box 10
+@OO314 part 0 -24 16 8 0 stand
+@69SK8 part 0 -16 32 -15 0 flat 0
+@69SK8 part 0 -16 32 8 0 box 15 whole
+@RHXW1 part 0 -24 16 8 0 box 24 whole
+@ZG1HD part 0 -24 16 8 0 box 24 whole
+@L1GFA part 0 -24 16 8 0 box 24 whole

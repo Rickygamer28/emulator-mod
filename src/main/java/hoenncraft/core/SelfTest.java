@@ -183,8 +183,42 @@ public final class SelfTest {
     }
 
     /** @param answer what to say to every question */
+    /** What a conversation that changed nothing had looked at, and what it saw there. While all of that stays the same, it would change nothing again. */
+    private record Dull(int[] seen, int[] values, boolean asked) { }
+    private final Map<Object, Dull> dull = new HashMap<>();
+    private static int value(Quiet p, int id) {
+        if (id >= 0x30000) return p.story.money;
+        if (id >= 0x20000) return p.story.bag.getOrDefault(id - 0x20000, 0);
+        return id >= 0x10000 ? p.story.flags.get(id - 0x10000) ? 1 : 0 : p.story.vars.getOrDefault(id, 0);
+    }
+    /** Talks to somebody or reads a sign. @return true when that changed anything */
+    private boolean talk(Quiet p, Object who, int script, int person, int answer) {
+        List<Object> key = List.of(p.map.key(), who, answer, p.facing, p.party, p.laid.hashCode());
+        Dull old = dull.get(key);
+        if (old != null) {
+            boolean same = true;
+            for (int i = 0; i < old.seen.length && same; i++) same = value(p, old.seen[i]) == old.values[i];
+            if (same) { p.asked = old.asked; return false; }
+        }
+        String before = p.essence();
+        int at = p.positions();
+        Set<Integer> looked = new TreeSet<>(List.of(0x30000));
+        p.asked = false;
+        p.looked = looked;
+        p.story.watch = looked::add;
+        try { run(p, script, person, answer); } finally { p.story.watch = null; p.looked = null; }
+        talks++;
+        if (p.gone != null || !p.essence().equals(before)) return true;
+        if (at == p.positions()) {
+            int[] seen = looked.stream().mapToInt(i -> i).toArray();
+            dull.put(key, new Dull(seen, java.util.Arrays.stream(seen).map(i -> value(p, i)).toArray(), p.asked));
+        }
+        return false;
+    }
+    private int talks, visits;
     private boolean run(Quiet stage, int script, int person, int answer) {
         Door start = new Door(stage.map, stage.x, stage.z, false);
+        stage.stirred = true;
         try {
             Script s = new Script(world, stage.story, stage, script, person);
             int asked = 0;
@@ -386,7 +420,9 @@ public final class SelfTest {
         Map<Integer, BitSet> ever = new TreeMap<>();
         Map<String, String> blocked = new TreeMap<>();
         int idle = 0, round = 0, badges = 0;
-        long scripts = 0;
+        long began = System.currentTimeMillis();
+        StringBuilder clocks = new StringBuilder();
+        Map<String, Long> spent = new HashMap<>();
         for (; round < 400 && idle < 4 && System.currentTimeMillis() < end; round++) {
             int before = facts.size();
             blocked.clear();
@@ -399,18 +435,24 @@ public final class SelfTest {
                 if (d.map.index(d.x, d.z) < 0 || !at.remove(d) && been.get(d.map.index(d.x, d.z))) continue;
                 List<Door> out = new ArrayList<>();
                 rush = null;
+                long clock = System.nanoTime();
                 visit(p, d, been, out, blocked, round);
+                spent.merge(at(d.map), System.nanoTime() - clock, Long::sum);
                 for (Door o : out) { if (known.add(o)) facts.add(o); todo.add(o); }
                 // Whoever is sent somewhere by a script goes there right away; the rest of this place comes after that.
                 if (rush != null) for (Door o : new Door[] {d, rush}) { at.add(o); todo.addFirst(o); }
                 note(s, facts);
                 ever.computeIfAbsent(d.map.key(), k -> new BitSet()).or(been);
             }
+            clocks.append(' ').append((System.currentTimeMillis() - began) / 1000).append('s');
             for (var e : now.entrySet()) facts.add(e.getKey() + "#" + ever.getOrDefault(e.getKey(), e.getValue()).cardinality());
             if (s.badges() != badges || round == 0) { badges = s.badges(); line("round " + round + ": badges " + badgeList(s) + ", maps " + ever.size()); }
             idle = facts.size() == before ? idle + 1 : 0;
         }
         line("rounds " + round + (System.currentTimeMillis() >= end ? " (time was up)" : "") + ", badges " + badgeList(s) + ", champion " + (s.flag(Story.SYSTEM + 4) ? "yes" : "no") + ", maps seen " + ever.size() + " of " + world.maps.size());
+        StringBuilder slow = new StringBuilder();
+        spent.entrySet().stream().sorted((a, b) -> Long.compare(b.getValue(), a.getValue())).limit(12).forEach(e -> slow.append(' ').append(e.getKey()).append('=').append(e.getValue() / 100_000_000 / 10.0));
+        line("clock at the end of each round:" + clocks + ", visits " + visits + ", talks " + talks + ", longest:" + slow);
         StringBuilder never = new StringBuilder();
         for (GameMap m : world.maps) if (!ever.containsKey(m.key())) never.append(' ').append(at(m));
         line("never seen:" + never);
@@ -447,6 +489,7 @@ public final class SelfTest {
         p.laid.clear();
         p.moved.clear();
         p.folk.clear();
+        p.stirred = true;
         p.gone = null;
         p.where = at(d.map) + " entering";
         for (int when : d.through ? new int[] {3, 1, 4, 5} : new int[] {3, 1, 5}) {
@@ -487,8 +530,14 @@ public final class SelfTest {
     private void visit(Quiet p, Door d, BitSet been, List<Door> out, Map<String, String> blocked, int round) {
         Set<Object> tried = new HashSet<>();
         GameMap m = d.map;
+        Map<Integer, List<Events.Sign>> signs = new HashMap<>();
+        Map<Integer, List<Events.Trigger>> triggers = new HashMap<>();
+        for (Events.Sign s : m.events.signs) if (s.script() > 0) signs.computeIfAbsent(m.index(s.x(), s.z()), i -> new ArrayList<>()).add(s);
+        for (Events.Trigger t : m.events.triggers) triggers.computeIfAbsent(m.index(t.x(), t.z()), i -> new ArrayList<>()).add(t);
+        byte[] ways = open.computeIfAbsent(m, SelfTest::ways);
+        visits++;
         enter(p, d);
-        for (int again = 0; again < 40; again++) {
+        for (int again = 0; again < 60 && System.currentTimeMillis() < end; again++) {
             if (!scenes(p, out)) {
                 // Sent away. Whatever else is here may still be reached by coming back.
                 if (hurry(d, out) || again >= 8 || out.size() > 200) return;
@@ -545,26 +594,24 @@ public final class SelfTest {
                             int answer = (k3 + round) % 3;
                             Object key = "p" + who.id() + " " + answer;
                             if (!tried.add(key)) continue;
-                            String before = p.essence();
                             p.asked = false;
                             p.where = at(m) + " p" + who.id();
-                            if (who.script() > 0 && who.figure() != 60) run(p, who.script(), who.id(), answer);
+                            boolean news = who.script() > 0 && who.figure() != 60 && talk(p, who.id(), who.script(), who.id(), answer);
                             if (p.gone != null) { left(p, out); if (hurry(d, out)) return; enter(p, d); back = true; break walk; }
-                            if (!p.essence().equals(before)) { if (again < 3) tried.removeIf(o -> o instanceof String); tried.add(key); back = true; break walk; }
+                            if (news) { tried.removeIf(o -> o instanceof String); tried.add(key); back = true; break walk; }
                             if (!p.asked) break;
                         }
                         p.x = x;
                         p.z = z;
                     }
-                    for (Events.Sign s : m.events.signs) if (s.x() == nx && s.z() == nz && s.script() > 0 && (s.kind() == 0 || s.kind() == new int[] {2, 1, 4, 3}[k])) for (int answer = 0; answer < 2; answer++) {
+                    for (Events.Sign s : signs.getOrDefault(j, List.of())) if (s.kind() == 0 || s.kind() == new int[] {2, 1, 4, 3}[k]) for (int answer = 0; answer < 2; answer++) {
                         Object key = "s" + nx + "," + nz + " " + answer;
                         if (!tried.add(key)) continue;
-                        String before = p.essence();
                         p.asked = false;
                         p.where = at(m, nx, nz) + " sign";
-                        run(p, s.script(), 0, answer);
+                        boolean news = talk(p, "s" + nx + "," + nz + "," + s.kind(), s.script(), 0, answer);
                         if (p.gone != null) { left(p, out); if (hurry(d, out)) return; enter(p, d); back = true; break walk; }
-                        if (!p.essence().equals(before)) { if (again < 3) tried.removeIf(o -> o instanceof String); tried.add(key); back = true; break walk; }
+                        if (news) { tried.removeIf(o -> o instanceof String); tried.add(key); back = true; break walk; }
                         if (!p.asked) break;
                     }
                     if (seen.get(j)) continue;
@@ -580,16 +627,16 @@ public final class SelfTest {
                         if (seen.get(land) || !p.passes(m, land % m.width, land / m.width, true)) continue;
                     } else {
                         if (!p.passes(m, nx, nz, true)) { if (m.isOpenWater(nx, nz) && round > 0) blocked.putIfAbsent(at(m) + " water", "needs Surf"); continue; }
-                        if (!p.laid.containsKey(j) && !p.laid.containsKey(i) && (climb(m, i, j) > 1 || !World.crosses(m, i, m, j, k))) continue;
+                        if (!p.laid.containsKey(j) && !p.laid.containsKey(i) && (ways[i] >> k & 1) == 0) continue;
                     }
                     Events.Trigger set = null;
-                    for (Events.Trigger t : m.events.triggers) if (t.x() == land % m.width && t.z() == land / m.width) {
+                    for (Events.Trigger t : triggers.getOrDefault(land, List.of())) {
                         if (t.var() == 0) { p.x = t.x(); p.z = t.z(); try { new Script(world, p.story, p, t.script(), 0).runNow(); } catch (RuntimeException e) { issue("crash " + trouble(e), at(m, t.x(), t.z())); } }
                         else if (p.story.var(t.var()) == t.value()) { set = t; break; }
                     }
                     if (set != null) {
                         // A floor switch does something else every time the room has changed.
-                        Object key = again > 30 ? List.of(land, set.var(), set.value()) : List.of(land, set.var(), set.value(), p.laid.hashCode());
+                        Object key = again > 40 ? List.of(land, set.var(), set.value()) : List.of(land, set.var(), set.value(), p.laid.hashCode());
                         if (!tried.add(key)) { if (round > 0) blocked.put(at(m, set.x(), set.z()), "trigger " + Integer.toHexString(set.var()) + "=" + set.value()); continue; }
                         p.x = set.x();
                         p.z = set.z();
@@ -610,6 +657,16 @@ public final class SelfTest {
         }
     }
 
+    private final Map<GameMap, byte[]> open = new HashMap<>();
+    /** For every cell the ways that lead out of it, as long as nothing moves. */
+    private static byte[] ways(GameMap m) {
+        byte[] out = new byte[m.kind.length];
+        for (int i = 0; i < out.length; i++) for (int k = 0; k < 4; k++) {
+            int j = m.index(i % m.width + WAYS[k][0], i / m.width + WAYS[k][1]);
+            if (j >= 0 && climb(m, i, j) <= 1 && World.crosses(m, i, m, j, k)) out[i] |= 1 << k;
+        }
+        return out;
+    }
     /** How far up it is from one cell to the next, taking the better way where a bridge crosses. */
     private static int climb(GameMap m, int i, int j) {
         int a = m.ramp[i] == null ? m.height[i] : m.ramp[i][0], up = 99;
@@ -655,12 +712,19 @@ public final class SelfTest {
         }
         @Override public void skipped(String kind, int number) { skipped = true; }
 
-        void fill() { for (Events.Person p : map.events.people) if (!story.flag(p.flag()) && !folk.containsKey(p.id())) folk.put(p.id(), moved.getOrDefault(p.id(), new int[] {p.x(), p.z()}).clone()); }
+        void fill() { stirred = true; for (Events.Person p : map.events.people) if (!story.flag(p.flag()) && !folk.containsKey(p.id())) folk.put(p.id(), moved.getOrDefault(p.id(), new int[] {p.x(), p.z()}).clone()); }
         Events.Person standing(int cell) {
             if (cell < 0) return null;
+            if (!busy.get(cell) && !stirred) return null;
+            if (stirred) { stirred = false; busy.clear(); for (int[] at : folk.values()) { int i = map.index(at[0], at[1]); if (i >= 0) busy.set(i); } if (!busy.get(cell)) return null; }
             for (Events.Person p : map.events.people) { int[] at = folk.get(p.id()); if (at != null && map.index(at[0], at[1]) == cell && !(p.figure() == 60 && story.trees.getOrDefault(p.sight(), 0) == 0)) return p; }
             return null;
         }
+        /** The cells with somebody on them; to be counted again after anybody may have moved. */
+        private final BitSet busy = new BitSet();
+        boolean stirred = true;
+        Set<Integer> looked;
+        int positions() { int h = 0; for (var e : folk.entrySet()) h += (e.getKey() * 31 + e.getValue()[0]) * 1009 + e.getValue()[1] * 7919; return h; }
         /** Everything a change of which could open up something new. */
         String essence() {
             StringBuilder b = new StringBuilder().append(story.flags.hashCode()).append(' ');
@@ -753,11 +817,12 @@ public final class SelfTest {
         @Override public int tileAt(int a, int b) { int i = map.index(a, b); return i < 0 ? 0 : laid.getOrDefault(i, map.tile(a, b)) & 0x3FF; }
         @Override public boolean give(int item, int count) { if (item <= 0 || item >= Book.ITEM_COUNT) { issue("gives an odd item", item + " " + where); return false; } items.add(item); story.bag.merge(item, count, (p, q) -> Math.min(99, p + q)); return true; }
         @Override public boolean take(int item, int count) {
+            if (looked != null) looked.add(0x20000 | item);
             if (story.bag.getOrDefault(item, 0) < count) return false;
             story.bag.merge(item, -count, (p, q) -> p + q <= 0 ? null : p + q);
             return true;
         }
-        @Override public boolean has(int item, int count) { return story.bag.getOrDefault(item, 0) >= Math.max(1, count); }
+        @Override public boolean has(int item, int count) { if (looked != null) looked.add(0x20000 | item); return story.bag.getOrDefault(item, 0) >= Math.max(1, count); }
         @Override public void shop(List<Integer> goods) { answers = 0; battle = false; if (goods.isEmpty()) issue("empty shop", where); }
         @Override public int partySize() { return party; }
         @Override public int ableToFight() { return party; }

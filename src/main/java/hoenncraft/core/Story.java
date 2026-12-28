@@ -31,9 +31,11 @@ public final class Story {
     public final Map<Integer, Integer> standing = new TreeMap<>();
     public int standingOn = -1;
 
-    public boolean flag(int f) { return f > 0 && flags.get(f & 0x7FFF); }
+    /** Told about everything a script looks at: numbers as they are, switches with 0x10000 added. */
+    java.util.function.IntConsumer watch;
+    public boolean flag(int f) { if (watch != null) watch.accept(0x10000 | f & 0x7FFF); return f > 0 && flags.get(f & 0x7FFF); }
     public void flag(int f, boolean on) { if (f > 0) flags.set(f & 0x7FFF, on); }
-    public int var(int v) { return vars.getOrDefault(v, 0); }
+    public int var(int v) { if (watch != null && v < 0x8000) watch.accept(v); return vars.getOrDefault(v, 0); }
     public void var(int v, int value) { if ((value & 0xFFFF) == 0) vars.remove(v); else vars.put(v, value & 0xFFFF); }
     public boolean beaten(int trainer) { return flag(TRAINERS + trainer); }
     public int badges() { int n = 0; for (int i = 0; i < 8; i++) if (flag(BADGES + i)) n++; return n; }

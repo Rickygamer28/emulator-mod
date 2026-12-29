@@ -110,7 +110,8 @@ RNTFH box 10
 @QVKM1 front          # tower of glass
 @V4K0X front          # old stone hall
 @V4K0X mark top 0 0 64 40
-@3BVIQ house 41 flat  # white hall with an upper floor
+@3F455 hall 0 -4 10 5   # white hall with an upper floor
+@3BVIQ house 41 flat
 @3BVIQ mark front 43 14 117 34
 @GT39N house 81 flat  # space centre, with its rocket and towers
 @GT39N mark front 14 -48 29 0
@@ -353,4 +354,7 @@ STTNV umbrella
 @69SK8 part 0 -16 32 8 0 box 15 whole
 @RHXW1 part 0 -24 16 8 0 box 24 whole
 @ZG1HD part 0 -24 16 8 0 box 24 whole
+@ZG1HD part 0 -54 16 -27 27 box 31 back
+@77UU2 part 0 -8 16 18 0 box 21 whole
+@77UU2 part 0 -54 16 -8 21 box 25 back
 @L1GFA part 0 -24 16 8 0 box 24 whole

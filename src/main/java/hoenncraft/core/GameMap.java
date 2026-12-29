@@ -233,6 +233,7 @@ public final class GameMap {
         if (!inside()) for (int i = 0; i < kind.length; i++) if (blocked[i]) kind[i] = rules.kind(tileName(id[i]), look(i));
         // Beside a bridge the game shows its shade and its railing on the water, but it is water all the same.
         if (!inside() && water >= 0) for (int i = 0; i < kind.length; i++) if (!blocked[i] && kind[i] == Kind.BRIDGE && elevation[i] == 1) { shadow[i] = true; kind[i] = Kind.WATER; id[i] = water; }
+        if (cave()) findPits();
         computeHeights();
         if (!inside()) {
             markBuildings(finder);
@@ -243,6 +244,45 @@ public final class GameMap {
         findInnerWalls();
         computeRise();
         findPlainWall();
+    }
+
+    /** Holes in the floor of a cave: an area of one dark colour with floor all around it. */
+    final java.util.BitSet pit = new java.util.BitSet();
+    private void findPits() {
+        boolean[] seen = new boolean[kind.length];
+        for (int s = 0; s < kind.length; s++) {
+            if (seen[s] || !blocked[s] || dark(id[s]) < 256) continue;
+            ArrayDeque<Integer> todo = new ArrayDeque<>(List.of(s));
+            List<Integer> part = new ArrayList<>();
+            seen[s] = true;
+            boolean closed = true;
+            while (!todo.isEmpty()) {
+                int i = todo.poll(), x = i % width, z = i / width;
+                part.add(i);
+                if (x == 0 || z == 0 || x == width - 1 || z == depth - 1) { closed = false; continue; }
+                for (int j : new int[] {i - 1, i + 1, i - width, i + width}) {
+                    if (seen[j] || !blocked[j]) continue;
+                    if (dark(id[j]) < 130) { closed &= isRound(j); continue; }
+                    seen[j] = true;
+                    todo.add(j);
+                }
+            }
+            if (!closed || part.size() < 4 || part.size() > 200) continue;
+            for (int i : part) { pit.set(i); kind[i] = Kind.GROUND; }
+        }
+    }
+    /** Something that stands on the floor by itself, such as a rock beside the hole. */
+    private boolean isRound(int i) {
+        int n = 0;
+        for (int j : new int[] {i - 1, i + 1, i - width, i + width}) if (j >= 0 && j < kind.length && !blocked[j]) n++;
+        return n >= 2;
+    }
+    /** Pixels of the darkest shade in a tile, if it has one that fills it. */
+    private int dark(int tile) {
+        Map<Integer, Integer> count = new HashMap<>();
+        int most = 0;
+        for (int c : picture(tile)) if (Thing.light(c) < 75) most = Math.max(most, count.merge(c, 1, Integer::sum));
+        return most;
     }
 
     /** Open grass, perhaps with the edge of something else on it. */
@@ -1478,6 +1518,51 @@ public final class GameMap {
         if (rows >= 3) cells.removeIf(i -> i / width < cut);
     }
 
+    /** Pieces of roof whose pattern looks like ground: right above the building, with more of the building on both sides. */
+    private void bridge(List<Integer> cells, List<Integer> wall) {
+        if (underground()) return;
+        int[] b = bounds(cells);
+        for (int z = b[3] - 1; z >= b[1]; z--) for (int l = b[0]; l < b[2]; l++) {
+            if (!cells.contains(index(l, z)) || cells.contains(index(l + 1, z))) continue;
+            int r = l + 1;
+            boolean roof = true;
+            for (; r <= b[2] && !cells.contains(index(r, z)); r++) {
+                int j = index(r, z);
+                roof &= blocked[j] && text[j] == null && house[j] == null && kind[j] != Kind.TREE && !isWetTile(id[j]) && Pixels.meadow(picture(id[j])) < 40 && cells.contains(index(r, z + 1));
+            }
+            if (!roof || r > b[2]) continue;
+            for (int x = l + 1; x < r; x++) { cells.add(index(x, z)); wall.add(index(x, z)); }
+        }
+    }
+    /** Holes in the middle of a building, where part of its picture looks like ground, are filled with that picture. */
+    private void patch(int[][] parts, boolean[] open, int wide, int rows, int minX, int top) {
+        int w = wide * 16, h = rows * 16;
+        boolean[] outside = new boolean[w * h];
+        ArrayDeque<Integer> todo = new ArrayDeque<>();
+        for (int p = 0; p < w * h; p++) {
+            int x = p % w, y = p / w, k = (y >> 4) * wide + (x >> 4);
+            if (x == 0 || y == 0 || x == w - 1 || y == h - 1 || open[k]) todo.add(p);
+        }
+        while (!todo.isEmpty()) {
+            int p = todo.poll(), x = p % w, y = p / w;
+            int[] part = parts[(y >> 4) * wide + (x >> 4)];
+            if (outside[p] || part != null && part[(y & 15) * 16 + (x & 15)] != 0) continue;
+            outside[p] = true;
+            if (x > 0) todo.add(p - 1);
+            if (x < w - 1) todo.add(p + 1);
+            if (y > 0) todo.add(p - w);
+            if (y < h - 1) todo.add(p + w);
+        }
+        for (int p = 0; p < w * h; p++) {
+            int x = p % w, y = p / w, k = (y >> 4) * wide + (x >> 4), at = (y & 15) * 16 + (x & 15);
+            if (outside[p] || parts[k] != null && parts[k][at] != 0) continue;
+            int i = index(minX + (x >> 4), top + (y >> 4));
+            if (i < 0) continue;
+            if (parts[k] == null) parts[k] = new int[256];
+            parts[k][at] = picture(id[i])[at];
+        }
+    }
+
     private record Door(int x, int z) { }
 
     private void build(Finder finder, List<Integer> found, int doorX, int doorZ, int floor) {
@@ -1489,6 +1574,7 @@ public final class GameMap {
                 cells.add(j);
                 for (int up = j - width; up >= 0 && !cells.contains(up) && cells.contains(up - 1) && cells.contains(up + 1); up -= width) { cells.add(up); blocked[up] = true; wall.add(up); }
             }
+            bridge(cells, wall);
             Door w = new Door(doorX, doorZ);
             int minZ = w.z, minX = w.x, maxX = w.x;
             for (int i : cells) minZ = Math.min(minZ, i / width);
@@ -1520,6 +1606,17 @@ public final class GameMap {
                     most = Math.max(most, solid);
                 }
                 if (most < 24) break;
+                // Between two pieces of roof there is roof, even where its pattern looks like ground.
+                for (int l = 0; l < wide; l++) if (row[l] != 0) {
+                    int r = l + 1;
+                    while (r < wide && row[r] == 0) r++;
+                    boolean roof = r < wide && r > l + 1;
+                    for (int x = l + 1; x < r && roof; x++) {
+                        int j = index(minX + x, z), under = index(minX + x, z + 1);
+                        roof = text[j] == null && house[j] == null && kind[j] != Kind.TREE && !isWetTile(id[j]) && Pixels.meadow(picture(id[j])) < 170 && (over == 0 ? cells.contains(under) : hanging.get(over - 1)[x] != 0);
+                    }
+                    if (roof) for (int x = l + 1; x < r; x++) row[x] = 3;
+                }
                 hanging.add(row);
             }
             int top = minZ - over, rows = bottom - top + 1;
@@ -1528,8 +1625,21 @@ public final class GameMap {
             for (int z = top; z < minZ; z++) for (int x = minX; x <= maxX; x++) {
                 int how = hanging.get(minZ - 1 - z)[x - minX];
                 if (how == 0) continue;
-                parts[(z - top) * wide + x - minX] = (how == 1 ? overheadAt(x, z) : cutout(id[index(x, z)])).clone();
-                if (how == 2) bare[index(x, z)] = true;
+                parts[(z - top) * wide + x - minX] = (how == 1 ? overheadAt(x, z) : how == 3 ? picture(id[index(x, z)]) : cutout(id[index(x, z)])).clone();
+                if (how == 3) {
+                    // Above the edge of the roof there is ground in the picture again.
+                    int l = x - minX, r = l, from = 16;
+                    int[] row = hanging.get(minZ - 1 - z);
+                    while (row[l] == 3) l--;
+                    while (row[r] == 3) r++;
+                    for (int side = 0; side < 2; side++) {
+                        int c = index(minX + (side == 0 ? l : r), z);
+                        int[] post = row[side == 0 ? l : r] == 1 ? overheadAt(c % width, z) : cutout(id[c]);
+                        for (int p = 0; p < 256; p++) if (post[p] != 0) { from = Math.min(from, p >> 4); break; }
+                    }
+                    java.util.Arrays.fill(parts[(z - top) * wide + x - minX], 0, from * 16, 0);
+                }
+                if (how >= 2) bare[index(x, z)] = true;
             }
             Building.trim(parts, wide, behind);
             // Entrances you can walk into: the building carries on above them.
@@ -1542,6 +1652,7 @@ public final class GameMap {
                 boolean up = cells.contains(index(x, z - 1)) || open[(z - 1 - top) * wide + x - minX];
                 open[(z - top) * wide + x - minX] = up && l + r <= 4 && cells.contains(index(x - l, z)) && cells.contains(index(x + r, z));
             }
+            patch(parts, open, wide, rows, minX, top);
             Building model = new Building(wide, rows, parts, over * 16);
             model.open(open);
             rules.correct(model);

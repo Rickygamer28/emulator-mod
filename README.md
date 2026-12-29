@@ -8,7 +8,7 @@ The mod contains nothing from the game itself.
 - Mac or Linux: run `sh gradlew build`
 
 The first build downloads Minecraft and NeoForge, so it needs internet and can take a while.
-The finished mod is `build/libs/hoenncraft-0.9.12.jar`. Put it in your `mods` folder.
+The finished mod is `build/libs/hoenncraft-0.9.13.jar`. Put it in your `mods` folder.
 
 If the build fails, `build-log.txt` says why.
 

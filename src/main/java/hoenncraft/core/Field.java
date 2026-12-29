@@ -85,6 +85,15 @@ public final class Field {
         }
         water = wet > dry;
         List<String> most = water ? null : count.entrySet().stream().max(Map.Entry.<List<String>, Integer>comparingByValue().thenComparing(e -> e.getKey().toString())).map(Map.Entry::getKey).orElse(null);
+        if (most == null && !water) {
+            // Not one whole cell that is level: then the nearest piece of ground will do.
+            String any = null;
+            for (int r = 0; r <= 12 && any == null; r++) for (int dz = -r; dz <= r && any == null; dz++) for (int dx = -r; dx <= r && any == null; dx++) for (int dy = 0; dy > -4; dy--) {
+                String s = at(dx, dy, dz);
+                if (solid(s) && s.startsWith("hoenncraft:") && !solid(at(dx, dy + 1, dz))) { any = s; break; }
+            }
+            if (any != null) most = List.of(any, any, any, any);
+        }
         ground = most == null ? null : most.toArray(new String[0]);
         wall = kind == 2 ? walls() : null;
         List<Prop> all = props();
@@ -189,7 +198,7 @@ public final class Field {
             boolean free = true;
             for (double[] s : spots) free &= Math.hypot(x + 1 - s[0], z + 1 - s[1]) > s[2] + 1.6;
             // Not in front of the camera, which stands behind the player's side.
-            free &= x * fx + z * fz > -3 || Math.abs(x * fz - z * fx) > 5;
+            free &= (x + 1) * fx + (z + 1) * fz > -1 || Math.abs((x + 1) * fz - (z + 1) * fx) > 5;
             if (!free || clash(taken, x, z, x + 1, z + 1)) continue;
             taken.add(new int[] {x, z, x + 1, z + 1});
             add(p, x - p.x0, -p.parts.stream().mapToInt(Put::y).min().orElse(0), z - p.z0);
@@ -256,8 +265,11 @@ public final class Field {
     /** The most common piece of its back wall. */
     private String[][] walls() {
         Map<List<String>, Integer> count = new HashMap<>();
-        for (int z = -30; z <= 30; z++) for (int x = (bx & 1) == 0 ? -40 : -39; x <= 40; x += 2) {
-            if (!same(x, z) || !solid(at(x, 0, z)) || solid(at(x, 0, z + 1)) || solid(at(x + 1, 0, z + 1)) || !solid(at(x, -1, z + 1))) continue;
+        GameMap m = world.cell(bx, bz).map();
+        for (int lz = 0; lz < m.depth - 1; lz++) for (int lx = 0; lx < m.width; lx++) {
+            if (!m.isWall(lx, lz) || m.isWall(lx, lz + 1)) continue;
+            int x = (m.worldX + lx) * 2 - bx, z = (m.worldZ + lz) * 2 + 1 - bz;
+            if (solid(at(x, 0, z + 1)) || solid(at(x + 1, 0, z + 1)) || !solid(at(x, -1, z + 1))) continue;
             List<String> stack = new ArrayList<>();
             for (int k = 0; k < 2; k++) for (int y = 0; y < 4; y++) if (solid(at(x + k, y, z)) && at(x + k, y, z).startsWith("hoenncraft:")) stack.add(at(x + k, y, z));
             if (stack.size() == 8) count.merge(stack, 1, Integer::sum);
@@ -265,7 +277,6 @@ public final class Field {
         List<String> most = count.entrySet().stream().max(Map.Entry.<List<String>, Integer>comparingByValue().thenComparing(e -> e.getKey().toString())).map(Map.Entry::getKey).orElse(null);
         return most == null ? null : new String[][] {most.subList(0, 4).toArray(new String[0]), most.subList(4, 8).toArray(new String[0])};
     }
-    private boolean same(int x, int z) { World.Cell a = world.cell(bx, bz), b = world.cell(bx + x, bz + z); return a != null && b != null && a.map() == b.map(); }
 
     /** The furniture of the room, moved to its walls. */
     private void furnish(List<Prop> all) {

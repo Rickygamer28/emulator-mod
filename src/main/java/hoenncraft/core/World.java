@@ -562,6 +562,14 @@ public final class World {
         c[FLOOR] = "bedrock";
         for (int y = FLOOR + 1; y < top; y++) c[y] = "dirt";
     }
+    private String pitch(GameMap m, int tile) { return art.block(Art.Family.GROUND, Art.Skin.all(Pixels.flat(m.picture(tile)[136]))); }
+    private static boolean besidePit(GameMap m, int lx, int lz, int sx, int sz) {
+        for (int d = 0; d < 9; d++) {
+            int i = m.index(Math.floorDiv(lx * 2 + sx + d % 3 - 1, 2), Math.floorDiv(lz * 2 + sz + d / 3 - 1, 2));
+            if (i >= 0 && m.pit.get(i)) return true;
+        }
+        return false;
+    }
     private static void barrier(String[] c, int from, int to) {
         for (int y = from; y <= to; y++) if (c[y] == null) c[y] = "barrier";
     }
@@ -574,7 +582,15 @@ public final class World {
         }
         int top = GROUND + height, lx = x - m.worldX, lz = z - m.worldZ;
         boolean corner = sx == 0 && sz == 0;
+        if (lx >= 0 && lz >= 0 && lx < m.width && lz < m.depth && m.pit.get(m.index(lx, lz))) {
+            // The hole itself: deep, dark and out of reach.
+            foundation(c, top - 6);
+            c[top - 6] = pitch(m, id);
+            for (int y = top + 1; y < top + 6; y++) c[y] = "hoenncraft:edge[way=15]";
+            return;
+        }
         foundation(c, top);
+        if (!m.pit.isEmpty() && besidePit(m, lx, lz, sx, sz)) for (int y = top - 6; y < top; y++) c[y] = y >= top - 3 ? ground(m, m.plain(), sx, sz) : pitch(m, m.id[m.pit.nextSetBit(0)]);
         switch (kind) {
             case WATER -> sea(c, m, id, x, z, sx, sz, top);
             case GRASS, LONG_GRASS -> {

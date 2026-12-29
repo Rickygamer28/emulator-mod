@@ -192,9 +192,10 @@ final class Finder {
             int[][] own = new int[content.length][];
             for (int z = z0; z < z1; z++) for (int x = x0; x < x1; x++) {
                 int i = (z >> 4) * m.width + (x >> 4), p = (z & 15) * 16 + (x & 15);
-                if (content[i] == null && part.whole() && !m.isWall(i % m.width, i / m.width)) {
+                boolean onWall = m.isWall(i % m.width, i / m.width);
+                if (content[i] == null && (onWall ? part.back() : part.whole())) {
                     // The foot of something, in a cell where the game lets you walk.
-                    if (own[i] == null) { own[i] = new int[256]; m.adopted[i] = true; }
+                    if (own[i] == null) { own[i] = new int[256]; if (!onWall) m.adopted[i] = true; }
                     own[i][p] = m.picture(m.id[i])[p];
                     continue;
                 }

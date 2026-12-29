@@ -17,7 +17,8 @@ import java.util.Map;
  * of a step, middle, half its width), low (not a building),
  * hall 0 -1 6 5 (all of it is one building: where it begins from this tile, width and depth),
  * part left top right bottom hidden box 10 free (indoors: these pixels, counted from the corner of this tile, are a thing of
- * their own, and this many rows at its foot are hidden by what stands in front of it; free if it stands a little away from the wall, whole if it reaches into cells that count as floor),
+ * their own, and this many rows at its foot are hidden by what stands in front of it; free if it stands a little away from the wall, whole if it reaches into cells that count as floor,
+ * back if it runs all the way to the wall),
  * floor left top right bottom (an upper floor), mark front|top|slope left top right bottom (part of the picture).
  */
 public final class Rules {
@@ -132,10 +133,11 @@ public final class Rules {
     }
     record Part(int left, int top, int right, int bottom, int hidden, String[] shape) {
         boolean whole() { return List.of(shape).contains("whole"); }
+        boolean back() { return List.of(shape).contains("back"); }
         void apply(Thing t) {
             form(t, shape);
             t.free = List.of(shape).contains("free");
-            t.reach = 24;
+            t.reach = back() ? 400 : 24;
         }
     }
     private final Map<String, List<Part>> parts = new HashMap<>();

@@ -122,6 +122,7 @@ final class Arena {
     }
 
     private static boolean shaders() {
+        if (!net.neoforged.fml.ModList.get().isLoaded("iris") && !net.neoforged.fml.ModList.get().isLoaded("oculus")) return false;
         try {
             Object api = Class.forName("net.irisshaders.iris.api.v0.IrisApi").getMethod("getInstance").invoke(null);
             return (boolean) Class.forName("net.irisshaders.iris.api.v0.IrisApi").getMethod("isShaderPackInUse").invoke(api);
@@ -253,6 +254,7 @@ final class Arena {
             send();
         } catch (RuntimeException | LinkageError e) {
             broken = true;
+            Minecraft.getInstance().getEntityRenderDispatcher().setRenderShadow(true);
             on = false;
             HoennCraft.LOG.warn("Battles are shown in the world itself", e);
         } finally {

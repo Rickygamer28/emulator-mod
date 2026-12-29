@@ -143,7 +143,7 @@ final class CobblemonLooks implements Looks {
                 if (me.getUUID().equals(e.getOwnerUUID())) { if (mine == null) mine = e; } else if (foe == null) foe = e;
             }
         }
-        if (battle == null || mine == null && foe == null && camera == null || battle.getMinimised() || mc.level.dimension() != HoennCraft.HOENN) {
+        if (battle == null || mine == null && foe == null && camera == null || battle.getMinimised() || mc.level.dimension() != HoennCraft.HOENN || !mc.options.getCameraType().isFirstPerson()) {
             if (camera != null) { if (mc.getCameraEntity() == camera) mc.setCameraEntity(me); camera = null; eye = aim = null; }
             arena.off();
             return;

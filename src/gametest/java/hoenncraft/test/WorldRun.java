@@ -15,7 +15,7 @@ import net.minecraft.server.level.ServerPlayer;
 /** Makes worlds of the "Pokemon" type with the real menus: one from a saved game, and one from the start. */
 final class WorldRun {
     static boolean running;
-    private static int step, wait, round;
+    private static int step, wait, round, waited;
 
     private static void shot(Minecraft mc, String name) { Screenshot.grab(mc.gameDirectory, "world_" + name + ".png", mc.getMainRenderTarget(), m -> { }); }
     private static void next(int ticks) { step++; wait = ticks; }
@@ -51,7 +51,7 @@ final class WorldRun {
                 HoennCraft.LOG.info("WORLD types {}", all.stream().map(t -> t.describePreset().getString()).toList());
                 all.stream().filter(t -> t.preset() != null && t.preset().is(PokemonWorld.TYPE)).findFirst().ifPresent(state::setWorldType);
                 // The second tab is the one with the world type.
-                s.keyPressed(50, 0, 2);
+                for (var c : s.children()) if (c instanceof net.minecraft.client.gui.components.tabs.TabNavigationBar bar) { bar.selectTab(1, false); break; }
                 next(20);
             }
             case 3 -> {
@@ -70,7 +70,7 @@ final class WorldRun {
                 next(10);
             }
             case 6 -> { shot(mc, "save_" + round); key(mc, 257); next(20); }
-            case 7 -> { if (mc.player == null) { wait = 20; if (mc.screen != null) HoennCraft.LOG.info("WORLD waiting at {}", mc.screen.getClass().getSimpleName()); return; } next(160); }
+            case 7 -> { if (mc.player == null) { wait = 20; if (mc.screen instanceof net.minecraft.client.gui.screens.ConfirmScreen c) { HoennCraft.LOG.info("WORLD asks {}", c.getTitle().getString()); shot(mc, "asks"); for (var b : java.util.List.copyOf(c.children())) if (b instanceof Button yes) { yes.onPress(); break; } } else if (++waited > 90) { HoennCraft.LOG.error("WORLD never opened"); mc.stop(); } return; } next(160); }
             case 8 -> { shot(mc, "in_" + round); log(mc, "started"); next(20); }
             case 9 -> { mc.player.connection.sendCommand("kill @s"); next(40); }
             case 10 -> { if (mc.player.isDeadOrDying()) mc.player.respawn(); mc.setScreen(null); next(100); }

@@ -68,7 +68,7 @@ public final class HoennCraft {
     private static final int SAME_PLACES = 12;
 
     // Names of the notes kept on each player.
-    private static final String HOME = "hoenncraft_home", LAST_WARP = "hoenncraft_last_warp", WAITING = "hoenncraft_waiting", LAID_OUT = "hoenncraft_layout";
+    private static final String HOME = "hoenncraft_home", LAST_WARP = "hoenncraft_last_warp", WAITING = "hoenncraft_waiting", LAID_OUT = "hoenncraft_layout", DIED = "hoenncraft_died";
 
     public HoennCraft(IEventBus modBus) {
         GENERATORS.register("hoenn", () -> HoennGenerator.CODEC);
@@ -85,7 +85,9 @@ public final class HoennCraft {
         modBus.addListener((EntityAttributeCreationEvent e) -> e.put(ACTOR.get(), Mob.createMobAttributes().build()));
         NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedOutEvent e) -> { if (e.getEntity() instanceof ServerPlayer p) Adventure.forget(p); });
         NeoForge.EVENT_BUS.addListener((ServerAboutToStartEvent e) -> Adventure.starting());
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStartedEvent e) -> PokemonWorld.started(e.getServer()));
         NeoForge.EVENT_BUS.addListener((ServerStoppedEvent e) -> Adventure.clear());
+        NeoForge.EVENT_BUS.addListener(HoennCraft::reborn);
         NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post e) -> { Adventure.serverTick(); if (e.getServer().getTickCount() % 100 == 0 && !e.getServer().getPlayerList().getPlayers().isEmpty()) Adventure.compare(e.getServer()); });
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.EntityJoinLevelEvent e) -> { if (e.loadedFromDisk() && e.getLevel().dimension() == HOENN && Adventure.stray(e.getEntity())) e.setCanceled(true); });
         Guard.register(NeoForge.EVENT_BUS);
@@ -107,7 +109,7 @@ public final class HoennCraft {
             .then(Commands.literal("leave").executes(c -> leave(c.getSource().getPlayerOrException()))));
     }
 
-    private static int enter(ServerPlayer player) {
+    static int enter(ServerPlayer player) {
         World world = GameFile.world();
         ServerLevel hoenn = player.server.getLevel(HOENN);
         if (world == null || hoenn == null) {
@@ -155,6 +157,14 @@ public final class HoennCraft {
         player.getPersistentData().putInt(LAID_OUT, LAYOUT);
     }
 
+    /** Whoever dies in Hoenn wakes up there as well, and keeps the notes about where they came from. */
+    private static void reborn(PlayerEvent.Clone event) {
+        if (!event.isWasDeath() || event.getOriginal().level().dimension() != HOENN) return;
+        CompoundTag from = event.getOriginal().getPersistentData(), to = event.getEntity().getPersistentData();
+        for (String note : new String[] {HOME, LAID_OUT}) if (from.contains(note)) to.put(note, from.get(note).copy());
+        to.putBoolean(DIED, true);
+    }
+
     /** Doors, ladders and exit mats. */
     private static void tick(PlayerTickEvent.Post event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
@@ -171,11 +181,22 @@ public final class HoennCraft {
             if (here) speed.addTransientModifier(new AttributeModifier(PACE, 0.4, AttributeModifier.Operation.ADD_MULTIPLIED_BASE));
             else speed.removeModifier(PACE);
         }
+        if (!here && PokemonWorld.arrive(player)) return;
         World world = GameFile.world();
         if (world == null || player.isSpectator()) return;
-        if (!here) { Adventure.of(player).outside(); return; }
+        if (!here) {
+            Adventure a = Adventure.of(player);
+            ServerLevel hoenn = player.server.getLevel(HOENN);
+            a.outside();
+            if (player.getPersistentData().getBoolean(DIED) && hoenn != null && player.isAlive() && player.tickCount > 2) {
+                player.getPersistentData().remove(DIED);
+                send(player, hoenn, a.refuge());
+            }
+            return;
+        }
         Adventure adventure = Adventure.of(player);
         adventure.tick();
+        if (player.tickCount % 10 == 0 && adventure.settled()) PokemonWorld.begin(player, adventure);
         CompoundTag data = player.getPersistentData();
         ServerLevel level = player.serverLevel();
         if (player.getY() < World.FLOOR - 8) {

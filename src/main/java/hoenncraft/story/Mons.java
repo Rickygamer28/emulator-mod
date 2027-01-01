@@ -59,6 +59,8 @@ interface Mons {
     int knows(ServerPlayer player, int move);
     boolean teach(ServerPlayer player, int slot, int move);
     void openStorage(ServerPlayer player);
+    /** Hands over the Pokemon of a saved game. @return how many of them are unknown here */
+    int unpack(ServerPlayer player, Book book, hoenncraft.core.SaveFile save);
     /** Professor Birch hands out the first Pokemon, so Cobblemon need not offer one. */
     void noStarter(ServerPlayer player);
 

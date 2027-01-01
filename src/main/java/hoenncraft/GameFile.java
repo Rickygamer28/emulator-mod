@@ -3,12 +3,19 @@ package hoenncraft;
 import hoenncraft.core.Art;
 import hoenncraft.core.Rom;
 import hoenncraft.core.Rules;
+import hoenncraft.core.SaveFile;
 import hoenncraft.core.SelfTest;
 import hoenncraft.core.Sheet;
 import hoenncraft.core.World;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.stream.Stream;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.loading.FMLPaths;
@@ -18,9 +25,59 @@ public final class GameFile {
     private static volatile World world;
     private static volatile String problem = "";
     private static long lastTry;
+    /** The file that was chosen for this world, or null for the first one; and the one that is loaded. */
+    private static String wanted, open;
 
     public static Path folder() { return FMLPaths.GAMEDIR.get().resolve("pokemon"); }
     public static String problem() { return problem; }
+    public static boolean loaded() { return world != null; }
+
+    /** A game in the folder. @param problem why it cannot be used, or null */
+    public record Game(String file, String title, String problem) { }
+    /** A save in the folder. @param save null when it cannot be used, and then the problem says why */
+    public record Saved(String file, SaveFile save, String problem) { }
+
+    private static List<Path> files(String... endings) {
+        try (Stream<Path> all = Files.list(folder())) {
+            return all.filter(p -> { String n = p.getFileName().toString().toLowerCase(Locale.ROOT); return Stream.of(endings).anyMatch(n::endsWith) && Files.isRegularFile(p); }).sorted().toList();
+        } catch (Exception e) {
+            return List.of();
+        }
+    }
+    public static List<Game> games() {
+        List<Game> out = new ArrayList<>();
+        for (Path p : files(".gba")) {
+            String code = "";
+            try (InputStream in = Files.newInputStream(p)) { byte[] head = in.readNBytes(0xB0); if (head.length == 0xB0) code = new String(head, 0xAC, 4, StandardCharsets.ISO_8859_1); } catch (IOException e) { HoennCraft.LOG.warn("Could not read {}", p, e); }
+            String file = p.getFileName().toString();
+            String title = switch (code.length() < 3 ? "" : code.substring(0, 3)) { case "BPE" -> "Pok\u00e9mon Emerald"; case "AXV" -> "Pok\u00e9mon Ruby"; case "AXP" -> "Pok\u00e9mon Sapphire"; case "BPR" -> "Pok\u00e9mon FireRed"; case "BPG" -> "Pok\u00e9mon LeafGreen"; default -> file; };
+            out.add(new Game(file, title, code.startsWith("BPE") ? null : "This game does not work with HoennCraft yet. Only Pok\u00e9mon Emerald does."));
+        }
+        return out;
+    }
+    public static List<Saved> saves() {
+        List<Saved> out = new ArrayList<>();
+        for (Path p : files(".sav", ".srm", ".sa1")) {
+            String file = p.getFileName().toString();
+            try { out.add(new Saved(file, SaveFile.open(p), null)); } catch (IOException | RuntimeException e) { out.add(new Saved(file, null, e instanceof IOException && e.getMessage() != null ? e.getMessage() : "This save cannot be read.")); }
+        }
+        return out;
+    }
+    /** Which game this world is played with. Another one that was loaded before makes room for it. */
+    public static synchronized void choose(String file) {
+        wanted = file;
+        if (world == null) { lastTry = 0; return; }
+        List<Path> order = order();
+        // Without a wish, or when the file is gone, whatever is open will do.
+        if (order.stream().noneMatch(p -> p.getFileName().toString().equals(file)) || file.equals(open)) return;
+        world = null;
+        lastTry = 0;
+    }
+    private static List<Path> order() {
+        List<Path> all = new ArrayList<>(files(".gba"));
+        all.sort(Comparator.comparing(p -> !p.getFileName().toString().equals(wanted)));
+        return all;
+    }
 
     /** The loaded world, or null if there is no usable game file yet. */
     public static World world() {
@@ -90,13 +147,7 @@ public final class GameFile {
         if (now - lastTry < 1000) return null;
         lastTry = now;
         problem = "Put your Pokemon Emerald .gba file in this folder, then try again: " + folder();
-        List<Path> files;
-        try (Stream<Path> all = Files.list(folder())) {
-            files = all.filter(p -> p.getFileName().toString().toLowerCase().endsWith(".gba")).sorted().toList();
-        } catch (Exception e) {
-            return null;
-        }
-        for (Path file : files) {
+        for (Path file : order()) {
             try {
                 World loaded = new World(Rom.open(file), new Rules(corrections()));
                 HoennCraft.LOG.info("Loaded {} maps from {}", loaded.maps.size(), file.getFileName());
@@ -104,6 +155,7 @@ public final class GameFile {
                     HoennCraft.LOG.info("  {} pictures: {} of {}", f, loaded.art.used(f), f.blocks * Art.PER_BLOCK);
                 if (loaded.art.refused() > 0) HoennCraft.LOG.warn("  {} pictures did not fit", loaded.art.refused());
                 HoennCraft.LOG.info("Analysed the whole game: {}", loaded.summary());
+                open = file.getFileName().toString();
                 world = loaded;
                 return loaded;
             } catch (Exception e) {

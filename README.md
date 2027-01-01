@@ -8,14 +8,16 @@ The mod contains nothing from the game itself.
 - Mac or Linux: run `sh gradlew build`
 
 The first build downloads Minecraft and NeoForge, so it needs internet and can take a while.
-The finished mod is `build/libs/hoenncraft-0.9.13.jar`. Put it in your `mods` folder.
+The finished mod is `build/libs/hoenncraft-0.9.14.jar`. Put it in your `mods` folder.
 
 If the build fails, `build-log.txt` says why.
 
 ## Play
-1. Open a world. Use a new one while the mod is this early.
-2. Press Esc and click **Load Pokémon**. The first time, it opens the `pokemon` folder.
-3. Put your Emerald `.gba` file there and click the button again.
+1. Put your Emerald `.gba` file in the `pokemon` folder inside your Minecraft folder.
+2. Create a new world and set **World Type** to **Pokémon**.
+3. Click **Create New World**. Choose the game, and then a save: a new game, or a `.sav` file from Emerald that is in the same folder. It is only read, never changed.
+
+Or in any other world: press Esc and click **Load Pokémon**.
 
 `/hoenn` goes to Littleroot Town and `/hoenn leave` goes back.
 

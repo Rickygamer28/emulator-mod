@@ -30,6 +30,7 @@ public final class ScreenshotRun {
 
     private static void tick(ClientTickEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
+        if (WorldRun.running) { WorldRun.tick(mc); return; }
         if (ticks < 0) {
             if (mc.level == null && mc.getOverlay() == null && mc.screen instanceof TitleScreen) {
                 ticks = 0;
@@ -48,6 +49,7 @@ public final class ScreenshotRun {
         int phase = (ticks - 200) % 120;
         if (phase == 0) {
             if (shot >= SHOTS.length && !Boolean.getBoolean("hoenncraft.quick") && StoryRun.play(mc)) { ticks--; return; }
+            if (Boolean.getBoolean("hoenncraft.quick") && shot >= 3 && net.neoforged.fml.ModList.get().isLoaded("cobblemon")) { WorldRun.running = true; return; }
             if (shot >= SHOTS.length || Boolean.getBoolean("hoenncraft.quick") && shot >= 3) { mc.stop(); return; }
             mc.player.getAbilities().flying = !SHOTS[shot][0].equals("door");
             mc.player.onUpdateAbilities();

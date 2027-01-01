@@ -13,6 +13,7 @@ import com.cobblemon.mod.common.api.moves.Moves;
 import com.cobblemon.mod.common.api.pokemon.PokemonProperties;
 import com.cobblemon.mod.common.api.pokemon.PokemonSpecies;
 import com.cobblemon.mod.common.api.storage.party.PlayerPartyStore;
+import com.cobblemon.mod.common.api.storage.pc.PCPosition;
 import com.cobblemon.mod.common.api.storage.pc.PCStore;
 import com.cobblemon.mod.common.api.storage.pc.link.PCLink;
 import com.cobblemon.mod.common.api.storage.pc.link.PCLinkManager;
@@ -31,6 +32,7 @@ import com.cobblemon.mod.common.pokemon.Pokemon;
 import com.cobblemon.mod.common.pokemon.Species;
 import hoenncraft.HoennCraft;
 import hoenncraft.core.Book;
+import hoenncraft.core.SaveFile;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -134,6 +136,45 @@ final class CobblemonMons implements Mons {
         PCStore pc = Cobblemon.INSTANCE.getStorage().getPC(p);
         PCLinkManager.INSTANCE.addLink(new PCLink(pc, p.getUUID()));
         new OpenPCPacket(pc).sendToPlayer(p);
+    }
+
+    private static final List<String> BALLS = List.of("master", "ultra", "great", "poke", "safari", "net", "dive", "nest", "repeat", "timer", "luxury", "premier");
+    private static final List<String> NATURES = List.of("hardy", "lonely", "brave", "adamant", "naughty", "bold", "docile", "relaxed", "impish", "lax", "timid", "hasty", "serious", "jolly", "naive", "modest", "mild", "quiet", "bashful", "rash",
+        "calm", "gentle", "sassy", "careful", "quirky");
+    private static final com.cobblemon.mod.common.api.pokemon.stats.Stats[] STATS = {com.cobblemon.mod.common.api.pokemon.stats.Stats.HP, com.cobblemon.mod.common.api.pokemon.stats.Stats.ATTACK, com.cobblemon.mod.common.api.pokemon.stats.Stats.DEFENCE,
+        com.cobblemon.mod.common.api.pokemon.stats.Stats.SPEED, com.cobblemon.mod.common.api.pokemon.stats.Stats.SPECIAL_ATTACK, com.cobblemon.mod.common.api.pokemon.stats.Stats.SPECIAL_DEFENCE};
+    /** The same Pokemon as in the saved game, as far as Cobblemon knows such things. */
+    private static Pokemon copy(Book book, SaveFile.Mon from) {
+        Species species = PokemonSpecies.getByPokedexNumber(book.dex(from.species()), "cobblemon");
+        if (species == null) return null;
+        float male = species.getMaleRatio();
+        // The game keeps the share of females as a number out of 256.
+        int females = male >= 0.8F ? 31 : male >= 0.7F ? 63 : male >= 0.4F ? 127 : 191;
+        String gender = male < 0 || male > 1 ? "genderless" : male == 0 || male < 1 && from.gender() < females ? "female" : "male";
+        Pokemon m = PokemonProperties.Companion.parse(species.getResourceIdentifier() + " level=" + Math.max(1, from.level()) + " gender=" + gender + " shiny=" + (from.shiny() ? "yes" : "no") + " nature=" + NATURES.get(from.nature())
+            + " friendship=" + from.friendship() + " pokeball=" + BALLS.get(from.ball() < 1 || from.ball() > 12 ? 3 : from.ball() - 1) + "_ball").create();
+        m.setExperienceAndUpdateLevel(from.experience());
+        for (int i = 0; i < 6; i++) { m.setIV(STATS[i], from.ivs()[i]); m.setEV(STATS[i], Math.min(252, from.evs()[i])); }
+        m.getMoveSet().clear();
+        for (int move : from.moves()) { MoveTemplate t = Moves.getByNumericalId(move); if (t != null) m.getMoveSet().add(t.create()); }
+        if (m.getMoveSet().getMoves().isEmpty()) m.initializeMoveset(true);
+        if (!from.egg() && !from.nickname().isEmpty() && !from.nickname().equals(book.species(from.species()))) m.setNickname(Component.literal(from.nickname()));
+        net.minecraft.world.item.Item held = from.item() == 0 ? null : Goods.find(book.item(from.item()));
+        if (held != null) m.swapHeldItem(new ItemStack(held), false, false);
+        m.heal();
+        return m;
+    }
+    @Override public int unpack(ServerPlayer p, Book book, SaveFile save) {
+        int[] lost = {0};
+        for (SaveFile.Mon from : save.party) { Pokemon m = copy(book, from); if (m == null) lost[0]++; else party(p).add(m); }
+        PCStore pc = Cobblemon.INSTANCE.getStorage().getPC(p);
+        save.boxes.forEach((at, from) -> {
+            Pokemon m = copy(book, from);
+            if (m == null) { lost[0]++; return; }
+            PCPosition place = new PCPosition(at / SaveFile.BOX, at % SaveFile.BOX);
+            if (place.getBox() < pc.getBoxes().size() && pc.get(place) == null) pc.set(place, m); else pc.add(m);
+        });
+        return lost[0];
     }
 
     @Override public void noStarter(ServerPlayer p) {

@@ -65,6 +65,8 @@ jobs:
         run: |
           mkdir -p run/pokemon
           python3 tests/make_test_cartridge.py run/pokemon/test.gba
+          python3 tests/make_test_save.py run/pokemon/test.sav
+          python3 tests/make_test_save.py run/pokemon/zbroken.sav damaged
           printf 'onboardAccessibility:false\ntutorialStep:none\npauseOnLostFocus:false\nrenderDistance:6\nguiScale:2\nskipMultiplayerWarning:true\n' > run/options.txt
           : > client.log
           for round in 1 2 3 4; do

@@ -316,6 +316,53 @@ public final class Adventure implements Stage {
             else tell("All right! To start the story later, press Escape and choose My adventure.");
         });
     }
+    /** Has the player been here for a moment, so that the adventure can begin? */
+    public boolean settled() { return clock > 20; }
+    /** Where to wake up after an accident. */
+    public World.Spot refuge() {
+        Book.HealPlace h = book.healPlace(story.heal);
+        World.Spot at = story.started && book.complete ? world.entrance(h.group(), h.map(), 255, h.x(), h.z()) : null;
+        return at == null ? world.start() : at;
+    }
+    /** What was chosen in the menu when this world was made. */
+    public void begin(String start) {
+        if (story.started) return;
+        if (Mons.HERE == null || !book.complete || start.equals(hoenncraft.PokemonWorld.LOOK)) { offered = start.equals(hoenncraft.PokemonWorld.LOOK); return; }
+        question = null;
+        closeText();
+        if (!start.startsWith(hoenncraft.PokemonWorld.SAVE)) { offered = true; begin(start.equals(hoenncraft.PokemonWorld.GIRL)); return; }
+        String file = start.substring(hoenncraft.PokemonWorld.SAVE.length());
+        try {
+            resume(hoenncraft.core.SaveFile.open(GameFile.folder().resolve(file)));
+        } catch (java.io.IOException | RuntimeException e) {
+            HoennCraft.LOG.error("Could not continue from {}", file, e);
+            tell("Could not continue from " + file + ": " + e.getMessage());
+        }
+    }
+    /** Carries on where a saved game of the real cartridge left off. */
+    private void resume(hoenncraft.core.SaveFile save) {
+        story = save.story(book);
+        offered = welcomed = true;
+        Mons.HERE.noStarter(player);
+        int lost = Mons.HERE.unpack(player, book, save);
+        for (var s : save.bag) stow(s.item(), s.count(), true);
+        for (var s : save.stored) stow(s.item(), s.count(), false);
+        GameMap m = world.map(save.group, save.map);
+        boolean fine = m != null && m.index(save.x, save.z) >= 0 && (m.walkable(save.x, save.z) || m.isOpenWater(save.x, save.z));
+        story.place = -1;
+        HoennCraft.send(player, player.serverLevel(), fine ? world.spot(m, save.x, save.z) : refuge());
+        save();
+        saveNow();
+        HoennCraft.LOG.info("Continued a saved game: {} badges, {} in the party, {} in the PC, {} unknown, at {}.{} {},{} {}", story.badges(), save.party.size(), save.boxes.size(), lost, save.group, save.map, save.x, save.z, fine);
+        tell("Welcome back, " + save.name + "! You have " + story.badges() + (story.badges() == 1 ? " badge" : " badges") + " and $" + story.money + ".");
+        if (lost > 0) tell(lost + " of your Pokémon could not be brought along, because Cobblemon does not have them.");
+    }
+    /** Puts something in the inventory while there is room to spare, and otherwise in the story's own bag. */
+    private void stow(int item, int count, boolean hand) {
+        int free = 0;
+        for (ItemStack s : player.getInventory().items) if (s.isEmpty()) free++;
+        if (!hand || free < 8 || !Goods.give(player, book.item(item), count)) story.bag.merge(item, count, Integer::sum);
+    }
     private void begin(boolean girl) {
         story.started = welcomed = true;
         story.girl = girl;
@@ -908,6 +955,15 @@ public final class Adventure implements Stage {
     private void useItem(int id) {
         if (held() || !story.bag.containsKey(id)) return;
         int move = book.taughtBy(id);
+        if (move == 0 && Goods.find(book.item(id)) != null) {
+            int n = Math.min(64, story.bag.get(id));
+            if (player.getInventory().getFreeSlot() < 0) { tell("Your inventory is full."); return; }
+            if (!Goods.give(player, book.item(id), n)) return;
+            story.bag.merge(id, -n, (a, b) -> a + b <= 0 ? null : a + b);
+            tell("You took " + n + " " + book.item(id).name() + " out of your bag.");
+            save();
+            return;
+        }
         if (move == 0 || Mons.HERE == null || Mons.HERE.size(player) == 0) { tell("This isn't the time to use that!"); return; }
         List<String> names = new ArrayList<>();
         for (int i = 0; i < Mons.HERE.size(player); i++) names.add(Mons.HERE.name(player, i));

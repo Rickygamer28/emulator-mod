@@ -21,6 +21,7 @@ public final class HoennCraftClient {
         modBus.addListener(TilePack::register);
         modBus.addListener(Replacements::bake);
         StoryClient.register(modBus);
+        WorldMenu.register(modBus);
         NeoForge.EVENT_BUS.addListener(HoennCraftClient::addButton);
     }
 

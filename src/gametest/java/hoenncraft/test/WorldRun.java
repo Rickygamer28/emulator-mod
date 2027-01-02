@@ -72,9 +72,26 @@ final class WorldRun {
             case 6 -> { shot(mc, "save_" + round); key(mc, 257); next(20); }
             case 7 -> { if (mc.player == null) { wait = 20; if (mc.screen instanceof net.minecraft.client.gui.screens.ConfirmScreen c) { HoennCraft.LOG.info("WORLD asks {}", c.getTitle().getString()); shot(mc, "asks"); for (var b : java.util.List.copyOf(c.children())) if (b instanceof Button yes) { yes.onPress(); break; } } else if (++waited > 90) { HoennCraft.LOG.error("WORLD never opened"); mc.stop(); } return; } next(160); }
             case 8 -> { shot(mc, "in_" + round); log(mc, "started"); next(20); }
-            case 9 -> { mc.player.connection.sendCommand("kill @s"); next(40); }
-            case 10 -> { if (mc.player.isDeadOrDying()) mc.player.respawn(); mc.setScreen(null); next(100); }
+            case 9 -> { mc.getSingleplayerServer().execute(() -> mc.getSingleplayerServer().getPlayerList().getPlayers().get(0).kill()); next(60); }
+            case 10 -> { HoennCraft.LOG.info("WORLD dead {}", mc.player.isDeadOrDying()); shot(mc, "dead_" + round); if (mc.player.isDeadOrDying()) mc.player.respawn(); mc.setScreen(null); next(100); }
             case 11 -> { shot(mc, "reborn_" + round); log(mc, "reborn"); next(20); }
+            case 12 -> {
+                if (round == 1) { next(0); return; }
+                // Leaving and coming back must not start everything over.
+                String id = mc.getSingleplayerServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).normalize().getFileName().toString();
+                mc.level.disconnect();
+                mc.disconnect(new GenericMessageScreen(Component.literal("Saving")));
+                mc.setScreen(new TitleScreen());
+                HoennCraft.LOG.info("WORLD opens {} again", id);
+                mc.createWorldOpenFlows().openWorld(id, () -> HoennCraft.LOG.error("WORLD did not open again"));
+                next(40);
+            }
+            case 13 -> {
+                if (round == 1) { next(0); return; }
+                if (mc.player == null) { wait = 20; if (mc.screen instanceof net.minecraft.client.gui.screens.ConfirmScreen c) for (var b : java.util.List.copyOf(c.children())) if (b instanceof Button yes) { yes.onPress(); break; } if (++waited > 200) mc.stop(); return; }
+                next(120);
+            }
+            case 14 -> { if (round == 0) { shot(mc, "again"); log(mc, "again"); } next(20); }
             default -> { if (++round > 1) { mc.stop(); wait = 9999; } else { step = 0; wait = 0; } }
         }
     }
